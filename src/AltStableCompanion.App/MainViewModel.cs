@@ -85,6 +85,13 @@ internal sealed class MainViewModel : ObservableObject, IDisposable
     private string _enhanceStyle = EnhanceStyles.WowLike;
     private string _enhanceModel = Settings.DefaultEnhanceModel;
     private string _enhanceModelInput = Settings.DefaultEnhanceModel;
+    private string _enhanceProvider = Settings.EnhanceProviderCodex;
+    private string _enhanceApiBaseUrl = Settings.DefaultEnhanceApiBaseUrl;
+    private string _enhanceApiBaseUrlInput = Settings.DefaultEnhanceApiBaseUrl;
+    private string _enhanceApiModel = Settings.DefaultEnhanceApiModel;
+    private string _enhanceApiModelInput = Settings.DefaultEnhanceApiModel;
+    private string _enhanceApiKeyInput = "";
+    private bool _enhanceApiKeySaved;
     private IReadOnlyList<string>? _codexModels;   // Codex's, from Core (#105); null: not read
     private bool _codexModelsAccount;              // not Codex's bundled fallback: the account's list, or a configured catalog
     private bool _modelListOpen;
@@ -153,6 +160,9 @@ internal sealed class MainViewModel : ObservableObject, IDisposable
         StartEnhance = new Command(TurnOn);
         CancelEnhance = new Command(BackOut);
         ApplyEnhanceModel = new Command(() => Apply(Settings.NormalizeEnhanceModel(EnhanceModelInput))) { Enabled = false };
+        ApplyEnhanceApiOptions = new Command(ApplyEnhanceApiOptionsNow);
+        SaveEnhanceApiKey = new Command(SaveEnhanceApiKeyNow);
+        RemoveEnhanceApiKey = new Command(RemoveEnhanceApiKeyNow);
         Resume = new Command(() => controller.SetPaused(false));
         StartWatching = new Command(controller.StartWatching);
         AnswerArmoryYes = new Command(() => controller.SetArmory(true));
@@ -899,7 +909,7 @@ internal sealed class MainViewModel : ObservableObject, IDisposable
     private void ShowPlan()
     {
         if (_plan is not { } plan) return;
-        EnhanceConfirmText = PassText.EnhanceConfirm(plan, _paused, _controller.Current.Shell.FirstStart, _planChanged);
+        EnhanceConfirmText = PassText.EnhanceConfirm(plan, _paused, _controller.Current.Shell.FirstStart, _planChanged, _enhanceProvider);
         EnhanceConfirmButton = PassText.EnhanceConfirmButton(plan);
         if (_turningOn) return;
         StartEnhance.Enabled = PassText.EnhanceConfirmable(plan);
@@ -955,6 +965,98 @@ internal sealed class MainViewModel : ObservableObject, IDisposable
     public bool IsCartoonish { get => _enhanceStyle == EnhanceStyles.Cartoonish; set { if (value) SetStyle(EnhanceStyles.Cartoonish); } }
 
     public Command ApplyEnhanceModel { get; }
+    public Command ApplyEnhanceApiOptions { get; }
+    public Command SaveEnhanceApiKey { get; }
+    public Command RemoveEnhanceApiKey { get; }
+
+    public bool IsCodexProvider
+    {
+        get => _enhanceProvider == Settings.EnhanceProviderCodex;
+        set { if (value) _controller.SetEnhanceProvider(Settings.EnhanceProviderCodex); }
+    }
+
+    public bool IsApiProvider
+    {
+        get => _enhanceProvider == Settings.EnhanceProviderApi;
+        set { if (value) _controller.SetEnhanceProvider(Settings.EnhanceProviderApi); }
+    }
+
+    public string EnhanceApiBaseUrlInput
+    {
+        get => _enhanceApiBaseUrlInput;
+        set => Set(ref _enhanceApiBaseUrlInput, value);
+    }
+
+    public string EnhanceApiModelInput
+    {
+        get => _enhanceApiModelInput;
+        set => Set(ref _enhanceApiModelInput, value);
+    }
+
+    public string EnhanceApiKeyInput
+    {
+        get => _enhanceApiKeyInput;
+        set => Set(ref _enhanceApiKeyInput, value);
+    }
+
+    public bool EnhanceApiKeySaved => _enhanceApiKeySaved;
+    public bool EnhanceApiKeyNotSaved => !_enhanceApiKeySaved;
+    public string EnhanceApiKeyStatus => EnhanceApiKeyNote
+        ?? (_enhanceApiKeySaved ? "An API key is saved encrypted for this user." : "No image API key is saved.");
+
+    private string? _enhanceApiOptionsProblem;
+    public string? EnhanceApiOptionsProblem => _enhanceApiOptionsProblem;
+    public bool HasEnhanceApiOptionsProblem => _enhanceApiOptionsProblem is not null;
+
+    private void ApplyEnhanceApiOptionsNow()
+    {
+        try
+        {
+            _controller.SetEnhanceApiOptions(EnhanceApiBaseUrlInput, EnhanceApiModelInput);
+            _enhanceApiOptionsProblem = null;
+            Raise(nameof(EnhanceApiOptionsProblem)); Raise(nameof(HasEnhanceApiOptionsProblem));
+        }
+        catch (ArgumentException ex)
+        {
+            _enhanceApiOptionsProblem = ex.Message;
+            Raise(nameof(EnhanceApiOptionsProblem)); Raise(nameof(HasEnhanceApiOptionsProblem));
+        }
+    }
+
+    private void SaveEnhanceApiKeyNow()
+    {
+        try
+        {
+            _controller.SetEnhanceApiKey(EnhanceApiKeyInput);
+            EnhanceApiKeyInput = "";
+            EnhanceApiKeyNote = "API key saved encrypted for this user; it will be sent only when enhancement runs.";
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException)
+        {
+            EnhanceApiKeyNote = $"Could not save the API key: {ex.Message}";
+        }
+    }
+
+    private void RemoveEnhanceApiKeyNow()
+    {
+        try
+        {
+            _controller.RemoveEnhanceApiKey();
+            EnhanceApiKeyInput = "";
+            EnhanceApiKeyNote = "The image API key was removed; image generation is now off.";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            EnhanceApiKeyNote = $"Could not remove the API key: {ex.Message}";
+        }
+    }
+
+    private string? _enhanceApiKeyNoteBacking;
+    private string? EnhanceApiKeyNote
+    {
+        get => _enhanceApiKeyNoteBacking;
+        set { if (Set(ref _enhanceApiKeyNoteBacking, value)) Raise(nameof(EnhanceApiKeyStatus)); }
+    }
 
     /// <summary>The models Codex offers the account (#105), to pick from; empty while unknown, and the box is then typed in.</summary>
     public IReadOnlyList<string> CodexModels => _codexModels ?? [];
@@ -1010,10 +1112,17 @@ internal sealed class MainViewModel : ObservableObject, IDisposable
     }
 
     public string EnhanceExplanation => PassText.EnhanceExplanation(
-        int.TryParse(_enhanceMinLevel.Trim(), out var l) && l >= 1 ? l : Settings.DefaultEnhanceMinLevel, _codexStatus);
+        int.TryParse(_enhanceMinLevel.Trim(), out var l) && l >= 1 ? l : Settings.DefaultEnhanceMinLevel,
+        _codexStatus, _enhanceProvider, _enhanceApiBaseUrl, _enhanceApiModel);
 
-    /// <summary>Why the box cannot be used, or null. Until the CLI has been looked for, nothing is said against it.</summary>
-    public string? EnhanceUnavailable => PassText.EnhanceUnavailable(codexFound: !_codexProbed || _codexStatus is not null, rosterCapable: _rosterCapable);
+    /// <summary>Why the box cannot be used, or null.</summary>
+    public string? EnhanceUnavailable => !_rosterCapable
+        ? "The installed AltStable Roster cannot draw enhanced pictures yet: update the addon."
+        : _enhanceProvider == Settings.EnhanceProviderApi
+            ? !_enhanceApiKeySaved ? "Save an image API key and apply a valid API URL and model to enable AI enhancement."
+                : !ImageApiGen.TryEndpoint(_enhanceApiBaseUrl, out _, out var problem) ? problem
+                : null
+            : PassText.EnhanceUnavailable(codexFound: !_codexProbed || _codexStatus is not null, rosterCapable: true);
     public bool CanEnhance => EnhanceUnavailable is null;
     public bool HasEnhanceUnavailable => EnhanceUnavailable is not null;
 
@@ -1296,6 +1405,26 @@ internal sealed class MainViewModel : ObservableObject, IDisposable
             _enhanceModel = now.EnhanceModel;
             EnhanceModelInput = now.EnhanceModel;
         }
+        if (_enhanceProvider != now.EnhanceProvider)
+        {
+            _enhanceProvider = now.EnhanceProvider;
+            Raise(nameof(IsCodexProvider)); Raise(nameof(IsApiProvider));
+        }
+        if (_enhanceApiBaseUrl != now.EnhanceApiBaseUrl)
+        {
+            _enhanceApiBaseUrl = now.EnhanceApiBaseUrl;
+            EnhanceApiBaseUrlInput = now.EnhanceApiBaseUrl;
+        }
+        if (_enhanceApiModel != now.EnhanceApiModel)
+        {
+            _enhanceApiModel = now.EnhanceApiModel;
+            EnhanceApiModelInput = now.EnhanceApiModel;
+        }
+        if (_enhanceApiKeySaved != now.EnhanceApiKeySaved)
+        {
+            _enhanceApiKeySaved = now.EnhanceApiKeySaved;
+            Raise(nameof(EnhanceApiKeySaved)); Raise(nameof(EnhanceApiKeyNotSaved)); Raise(nameof(EnhanceApiKeyStatus));
+        }
         // Replaced only when it changed: a new list under the open box would reset what it shows.
         if (!(_codexModels ?? []).SequenceEqual(now.CodexModels ?? []) || (_codexModels is null) != (now.CodexModels is null))
         {
@@ -1306,6 +1435,7 @@ internal sealed class MainViewModel : ObservableObject, IDisposable
         Raise(nameof(EnhanceModelWarning)); Raise(nameof(HasEnhanceModelWarning));
         _codexStatus = now.CodexStatus;
         _codexProbed = now.CodexProbed;
+        Raise(nameof(EnhanceApiKeyStatus));
         _rosterCapable = shell.Install?.RosterDrawsEnhanced ?? false;
         Raise(nameof(EnhanceExplanation)); Raise(nameof(EnhanceUnavailable)); Raise(nameof(CanEnhance)); Raise(nameof(HasEnhanceUnavailable)); Raise(nameof(EnhanceUsable));
         Raise(nameof(EnhanceStatus)); Raise(nameof(HasEnhanceStatus));
@@ -1406,6 +1536,11 @@ internal sealed class MainViewModel : ObservableObject, IDisposable
     {
         try
         {
+            if (OperatingSystem.IsLinux())
+            {
+                Process.Start(new ProcessStartInfo("xdg-open", [Path.GetDirectoryName(path) ?? path]) { UseShellExecute = false })?.Dispose();
+                return;
+            }
             Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true })?.Dispose();
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException or InvalidOperationException)
@@ -1419,6 +1554,11 @@ internal sealed class MainViewModel : ObservableObject, IDisposable
         if (string.IsNullOrEmpty(path)) return;
         try
         {
+            if (OperatingSystem.IsLinux())
+            {
+                Process.Start(new ProcessStartInfo("xdg-open", [path]) { UseShellExecute = false })?.Dispose();
+                return;
+            }
             Process.Start(new ProcessStartInfo(path) { UseShellExecute = true })?.Dispose();
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException or InvalidOperationException)

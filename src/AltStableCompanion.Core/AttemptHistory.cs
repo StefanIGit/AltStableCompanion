@@ -21,6 +21,7 @@ public sealed record Attempt
     public string? OutputHash { get; init; }
     public string? Style { get; init; }
     public string? Model { get; init; }
+    public string? Provider { get; init; }
     public string? Effort { get; init; }
     public int Prompt { get; init; }
     public long? Epoch { get; init; }

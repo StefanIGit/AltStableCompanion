@@ -352,8 +352,8 @@
              (PassText.EnhanceExplanation) and says only what the code does. -->
         <Border BorderBrush="{DynamicResource RimBrush}" BorderThickness="0,1,0,0" Margin="0,10,0,0" Padding="0,10,0,0">
           <StackPanel Spacing="8">
-            <CheckBox IsChecked="{Binding Enhance}" IsEnabled="{Binding EnhanceUsable}" Content="Enhance portraits with Codex"
-                      ToolTip.Tip="Ask the Codex CLI on this PC for a better picture of each portrait; sends the portrait to the account it is signed in to" />
+            <CheckBox IsChecked="{Binding Enhance}" IsEnabled="{Binding EnhanceUsable}" Content="Enhance portraits with AI"
+                      ToolTip.Tip="Send eligible cropped portraits and character details to the selected AI provider for image generation" />
             <TextBlock Classes="warn" Margin="28,-6,0,0" Text="{Binding EnhanceUnavailable}" IsVisible="{Binding HasEnhanceUnavailable}" />
             <!-- Ticked, not on yet: how many pictures it makes at once, then the answer. Cancel leaves it off. -->
             <Border Classes="pane" Margin="28,0,0,0" IsVisible="{Binding ConfirmEnhance}">
@@ -386,7 +386,12 @@
               <RadioButton GroupName="style" Content="Realistic" IsChecked="{Binding IsRealistic}" IsEnabled="{Binding EnhanceUsable}" />
               <RadioButton GroupName="style" Content="Cartoon" IsChecked="{Binding IsCartoonish}" IsEnabled="{Binding EnhanceUsable}" />
             </StackPanel>
-            <StackPanel Margin="28,0,0,0" Spacing="4">
+            <StackPanel Orientation="Horizontal" Spacing="14" Margin="28,0,0,0">
+              <TextBlock Text="Provider" VerticalAlignment="Center" />
+              <RadioButton GroupName="enhanceprovider" Content="Codex CLI" IsChecked="{Binding IsCodexProvider}" />
+              <RadioButton GroupName="enhanceprovider" Content="OpenAI-compatible image API" IsChecked="{Binding IsApiProvider}" />
+            </StackPanel>
+            <StackPanel Margin="28,0,0,0" Spacing="4" IsVisible="{Binding IsCodexProvider}">
               <WrapPanel>
                 <TextBlock Text="Codex model" VerticalAlignment="Center" Margin="0,0,8,0" />
                 <!-- #105: the account's own models (codex debug models), read when the list opens or
@@ -399,6 +404,31 @@
               </WrapPanel>
               <TextBlock Classes="warn" TextWrapping="Wrap" Text="{Binding EnhanceModelWarning}" IsVisible="{Binding HasEnhanceModelWarning}" />
               <TextBlock Classes="dim" TextWrapping="Wrap" Text="Pick one of the models Codex offers your account, or type one from its /model menu. Clear the field and apply to restore the default." />
+            </StackPanel>
+            <StackPanel Margin="28,0,0,0" Spacing="6" IsVisible="{Binding IsApiProvider}">
+              <TextBlock Text="OpenAI-compatible image edits API" FontWeight="SemiBold" />
+              <TextBlock Classes="dim" TextWrapping="Wrap"
+                         Text="The base URL must support POST /images/edits with multipart image and prompt fields, and return one PNG as b64_json. HTTPS is required except for localhost." />
+              <TextBox Text="{Binding EnhanceApiBaseUrlInput}" PlaceholderText="https://api.openai.com/v1" Width="360" HorizontalAlignment="Left"
+                       AutomationProperties.Name="Image API base URL" />
+              <TextBox Text="{Binding EnhanceApiModelInput}" PlaceholderText="gpt-image-1" Width="280" HorizontalAlignment="Left"
+                       AutomationProperties.Name="Image API model" />
+              <Button Content="Apply API URL and model" Command="{Binding ApplyEnhanceApiOptions}" HorizontalAlignment="Left" />
+              <TextBlock Classes="warn" Text="{Binding EnhanceApiOptionsProblem}" TextWrapping="Wrap"
+                         IsVisible="{Binding HasEnhanceApiOptionsProblem}" />
+              <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding EnhanceApiKeyNotSaved}">
+                <TextBox Text="{Binding EnhanceApiKeyInput}" PlaceholderText="API key" PasswordChar="*" Width="280"
+                         AutomationProperties.Name="Image API key" />
+                <Button Content="Save key" Command="{Binding SaveEnhanceApiKey}" />
+              </StackPanel>
+              <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding EnhanceApiKeySaved}">
+                <TextBlock Text="{Binding EnhanceApiKeyStatus}" VerticalAlignment="Center" />
+                <Button Content="Remove key" Command="{Binding RemoveEnhanceApiKey}" />
+              </StackPanel>
+              <TextBlock Classes="dim" Text="{Binding EnhanceApiKeyStatus}" TextWrapping="Wrap"
+                         IsVisible="{Binding EnhanceApiKeyNotSaved}" />
+              <TextBlock Classes="dim" TextWrapping="Wrap"
+                         Text="The key is stored encrypted locally and is never logged. It is sent only to the configured endpoint when you enable enhancement; your provider's fees, limits and data policies apply." />
             </StackPanel>
             <!-- Last: the options come before the long text, so they are seen without scrolling. -->
             <TextBlock Classes="dim" Margin="28,0,0,0" Text="{Binding EnhanceExplanation}" />

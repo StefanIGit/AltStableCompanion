@@ -32,6 +32,14 @@ internal static class ApiClientFile
         try
         {
             if (!File.Exists(path)) return null;
+            if (OperatingSystem.IsLinux())
+            {
+                var linuxPlain = LinuxUnprotect(File.ReadAllBytes(path), entropy, Path.GetDirectoryName(path)!);
+                var linuxSaved = linuxPlain is null ? null : JsonSerializer.Deserialize<Saved>(linuxPlain);
+                if (linuxSaved is { Id: { Length: > 0 } linuxId, Secret: { Length: > 0 } linuxSecret }) return (linuxId, linuxSecret);
+                unreadable = true;
+                return null;
+            }
             if (!OperatingSystem.IsWindows()) { unreadable = true; return null; }
             var plain = ProtectedData.Unprotect(File.ReadAllBytes(path), entropy, DataProtectionScope.CurrentUser);
             var saved = JsonSerializer.Deserialize<Saved>(plain);
@@ -48,12 +56,71 @@ internal static class ApiClientFile
 
     public static void Save(string path, byte[] entropy, string id, string secret)
     {
-        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("the client is kept with Windows' DPAPI");
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var plain = JsonSerializer.SerializeToUtf8Bytes(new Saved(id, secret));
         var tmp = path + ".tmp";
+        if (OperatingSystem.IsLinux())
+        {
+            File.WriteAllBytes(tmp, LinuxProtect(plain, entropy, Path.GetDirectoryName(path)!));
+            File.Move(tmp, path, overwrite: true);
+            return;
+        }
+        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("the client is kept with Windows' DPAPI");
         File.WriteAllBytes(tmp, ProtectedData.Protect(plain, entropy, DataProtectionScope.CurrentUser));
         File.Move(tmp, path, overwrite: true);
+    }
+
+    internal static byte[]? LinuxUnprotect(byte[] encrypted, byte[] entropy, string dataDir)
+    {
+        try
+        {
+            var keyPath = Path.Combine(dataDir, ".altstable-key");
+            if (!File.Exists(keyPath) || encrypted.Length < 28) return null;
+            var key = File.ReadAllBytes(keyPath);
+            if (key.Length != 32) return null;
+            var nonce = encrypted[..12];
+            var tag = encrypted[12..28];
+            var cipher = encrypted[28..];
+            var plain = new byte[cipher.Length];
+            using var aes = new AesGcm(key, 16);
+            aes.Decrypt(nonce, cipher, tag, plain, entropy);
+            return plain;
+        }
+        catch (Exception ex) when (ex is CryptographicException or IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    internal static byte[] LinuxProtect(byte[] plain, byte[] entropy, string dataDir)
+    {
+        Directory.CreateDirectory(dataDir);
+        var keyPath = Path.Combine(dataDir, ".altstable-key");
+        byte[] key;
+        if (File.Exists(keyPath))
+        {
+            key = File.ReadAllBytes(keyPath);
+            if (key.Length != 32) throw new CryptographicException("the Linux app key has the wrong size");
+        }
+        else
+        {
+            key = RandomNumberGenerator.GetBytes(32);
+            File.WriteAllBytes(keyPath, key);
+#pragma warning disable CA1416
+            try { File.SetUnixFileMode(keyPath, UnixFileMode.UserRead | UnixFileMode.UserWrite); }
+            catch (PlatformNotSupportedException) { }
+#pragma warning restore CA1416
+        }
+        var nonce = RandomNumberGenerator.GetBytes(12);
+        var tag = new byte[16];
+        var cipher = new byte[plain.Length];
+        using var aes = new AesGcm(key, 16);
+        aes.Encrypt(nonce, plain, cipher, tag, entropy);
+        var result = new byte[nonce.Length + tag.Length + cipher.Length];
+        Buffer.BlockCopy(nonce, 0, result, 0, nonce.Length);
+        Buffer.BlockCopy(tag, 0, result, nonce.Length, tag.Length);
+        Buffer.BlockCopy(cipher, 0, result, nonce.Length + tag.Length, cipher.Length);
+        return result;
     }
 
     /// <summary>

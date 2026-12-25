@@ -15,7 +15,7 @@ the cutouts the addon's Roster scene draws your characters with.
 | **AltStable** (the addon) | Tracks and compares your characters in the game | Yes. It is useful on its own |
 | **AltStable Companion** (this app) | Turns your `/alts portrait` captures into Roster portraits, and fetches raid rankings | Only for portraits in the Roster, or raid rankings |
 | **Portraits from the armory** (a setting in this app) | Takes each character's picture from Blizzard's armory website, with no capture | No: the app asks you once |
-| **Enhanced portraits** (a setting in this app) | Asks the Codex CLI on your PC for a nicer picture of each portrait | No: off by default, and it uses your ChatGPT account's usage |
+| **Enhanced portraits** (a setting in this app) | Asks the Codex CLI or a configured OpenAI-compatible image API for a new picture | No: off by default; provider usage or fees may apply |
 | **Google Sheet** (a setting in this app) | Writes your characters, their skills, reputations and gear into a spreadsheet in your Google Drive | No: off until you connect |
 | **Warcraft Logs** (a setting in this app) | Raid rankings for AltStable's Raids page, fetched with your own Warcraft Logs client into the generated `AltStableLogs` addon | No: nothing is sent until you save a client |
 
@@ -137,13 +137,23 @@ stays in its own file, so a capture is never lost to an armory picture.
 *Enhanced portraits in the Roster. The plain ones, above, are what every portrait looks like
 without this setting.*
 
-Off unless you turn it on, in Settings. It needs the [Codex CLI](https://github.com/openai/codex)
-on this PC: `npm install -g @openai/codex`, then `codex login` with a ChatGPT account. The
-app runs that command line and nothing else. The pictures come from the CLI's built-in
-image tool, on the ChatGPT account it is signed in to, and the app has no say over that
-tool's quality. No OpenAI API key is used, needed or read.
+Off unless you turn it on, in Settings. Choose **Codex CLI** or **OpenAI-compatible image API**
+as the provider. The settings page explains what the selected provider receives.
 
-**Which account.** The ChatGPT Free plan does not include image generation
+**Codex CLI.** Install the [Codex CLI](https://github.com/openai/codex) on this PC with
+`npm install -g @openai/codex`, then `codex login` with a ChatGPT account. The app runs that
+command line and nothing else. Pictures come from the CLI's built-in image tool, on the
+ChatGPT account it is signed in to. No OpenAI API key is used, needed or read.
+
+**OpenAI-compatible image API.** Enter a base URL and model for an API that supports
+`POST /images/edits` and returns one PNG as `b64_json`; the default is OpenAI's
+`https://api.openai.com/v1` and `gpt-image-1`. HTTPS is required, except for localhost.
+Enter and save your own API key. The key is stored encrypted locally, is never logged, and
+is sent only to the configured endpoint when you enable enhancement. The provider's pricing,
+limits, privacy terms and image-generation quality apply. Nothing contacts the API until
+you enable enhancement and confirm the number of images.
+
+**Codex account.** The ChatGPT Free plan does not include image generation
 ([Codex pricing](https://learn.chatgpt.com/docs/pricing#how-does-image-generation-count-toward-usage-limits)).
 If Codex refuses the model for your account, update the CLI
 (`npm install -g @openai/codex@latest`), or pick another model under **Codex model** in
@@ -157,19 +167,19 @@ Codex says the model or its image tool is not available to your account, every c
 would fail the same way, so the app turns enhancement off and says why. Once that is fixed,
 turn it back on: the characters that failed that way are tried again.
 
-**What it spends.** With it on, the app asks Codex for a picture of each character of the
+**What it spends.** With it on, the selected provider is asked for a picture of each character of the
 chosen level or more that has a portrait and is not hidden. When you first turn it on, that
 includes **all of your existing portraits**: ticking the box first says how many pictures it
-will make at once, and nothing is sent until you confirm. Each attempt uses Codex usage on
-your account, whether or not a picture comes back.
+will make at once, and nothing is sent until you confirm. Codex uses your ChatGPT account's
+usage; the API provider may charge per request, even if no picture comes back.
 
-**What leaves your PC.** The portrait's cropped image and the character's race, gender
-and class, plus any instructions your Codex CLI is configured with, go to the account Codex
-is signed in to.
+**What leaves your PC.** Both providers receive the cropped portrait and character race,
+gender and class. Codex also receives any instructions your Codex CLI is configured with.
+The image API receives the prompt and image at the endpoint you configured.
 
 **When it makes a picture.** Only for a character who has none yet, or whose portrait
 was captured again.
-- If only the style, the model, the effort or the app's wording changed (an update may
+- If only the style, provider, model, endpoint, effort or the app's wording changed (an update may
   change the wording), the pictures already made stay. The Settings page says how many
   could be remade and offers to make them again. A settings change is never a decision to
   spend.

@@ -225,6 +225,26 @@ internal static class NativeMethods
     /// <summary>The player's Downloads folder; %USERPROFILE%\Downloads when the shell does not say.</summary>
     public static string DownloadsFolder()
     {
+        if (OperatingSystem.IsLinux())
+        {
+            var config = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config", "user-dirs.dirs");
+            try
+            {
+                if (File.Exists(config))
+                {
+                    foreach (var line in File.ReadLines(config))
+                    {
+                        var trimmed = line.Trim();
+                        if (!trimmed.StartsWith("XDG_DOWNLOAD_DIR=", StringComparison.Ordinal)) continue;
+                        var value = trimmed.Substring("XDG_DOWNLOAD_DIR=".Length).Trim().Trim('"');
+                        value = value.Replace("$HOME", Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+                        if (!string.IsNullOrWhiteSpace(value)) return value;
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+        }
         if (SHGetKnownFolderPath(FOLDERID_Downloads, 0, 0, out var p) == 0 && p != 0)
         {
             try

@@ -308,11 +308,12 @@ public static class EnhancementPrompt
 /// </summary>
 public static class EnhancementSignature
 {
-    public static string Compute(string guid, long? epoch, string sourceHash, RosterCharacter c, string style, string model, string effort) =>
-        Compute(guid, epoch, sourceHash, c.Race, c.Gender, c.Class, style, model, effort);
+    public static string Compute(string guid, long? epoch, string sourceHash, RosterCharacter c, string style, string model, string effort,
+        string? provider = null) =>
+        Compute(guid, epoch, sourceHash, c.Race, c.Gender, c.Class, style, model, effort, provider);
 
     public static string Compute(string guid, long? epoch, string sourceHash, string? race, string? gender, string? cls,
-        string style, string model, string effort)
+        string style, string model, string effort, string? provider = null)
     {
         var line = string.Join("|",
             guid.Trim(),
@@ -321,6 +322,7 @@ public static class EnhancementSignature
             Norm(race), Norm(gender), Norm(cls),
             EnhanceStyles.Normalize(style), Norm(model), Norm(effort),
             EnhancementPrompt.Version.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        if (!string.IsNullOrWhiteSpace(provider)) line += "|" + Norm(provider);
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(line)));
     }
 

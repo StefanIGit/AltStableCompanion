@@ -45,6 +45,10 @@ public sealed record Snapshot(
     bool HideGone = false)
 {
     public string EnhanceModel { get; init; } = Settings.DefaultEnhanceModel;
+    public string EnhanceProvider { get; init; } = Settings.EnhanceProviderCodex;
+    public string EnhanceApiBaseUrl { get; init; } = Settings.DefaultEnhanceApiBaseUrl;
+    public string EnhanceApiModel { get; init; } = Settings.DefaultEnhanceApiModel;
+    public bool EnhanceApiKeySaved { get; init; }
 
     /// <summary>The models Codex offers the signed-in account (#105), or null when not read or not readable.</summary>
     public IReadOnlyList<string>? CodexModels { get; init; }
@@ -170,6 +174,10 @@ public sealed partial class Controller(StartupOptions options, Func<WowInstall?>
                 EnhanceMinLevel = _settings.EnhanceMinLevel,
                 EnhanceStyle = _settings.EnhanceStyle,
                 EnhanceModel = _settings.EnhanceModel,
+                EnhanceProvider = _settings.EnhanceProvider,
+                EnhanceApiBaseUrl = _settings.EnhanceApiBaseUrl,
+                EnhanceApiModel = _settings.EnhanceApiModel,
+                EnhanceApiKeySaved = EnhanceApiKeyStore.Load(_dataDir) is not null,
                 CheckUpdatesOnOpen = _settings.CheckUpdatesOnOpen,
                 Armory = _settings.Armory,
                 ArmorySd = _settings.ArmorySd,

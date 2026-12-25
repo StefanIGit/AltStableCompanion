@@ -414,6 +414,11 @@ public class EnhancementPromptTests
     {
         var s = EnhancementSignature.Compute("g", 100, "abc", Troll, "wow-like", "gpt-6-astra", "low");
         Assert.Equal(s, EnhancementSignature.Compute("g", 100, "ABC ", Troll, "WOW-LIKE", " gpt-6-astra", "Low"));
+        Assert.Equal(s, EnhancementSignature.Compute("g", 100, "abc", Troll, "wow-like", "gpt-6-astra", "low", null));
+        Assert.NotEqual(s, EnhancementSignature.Compute("g", 100, "abc", Troll, "wow-like", "gpt-6-astra", "low", "api|https://images.example/v1|image-model"));
+        Assert.NotEqual(
+            EnhancementSignature.Compute("g", 100, "abc", Troll, "wow-like", "image-model", "low", "api|https://one.example/v1|image-model"),
+            EnhancementSignature.Compute("g", 100, "abc", Troll, "wow-like", "image-model", "low", "api|https://two.example/v1|image-model"));
         // Same pixels, new capture: a new attempt is owed.
         Assert.NotEqual(s, EnhancementSignature.Compute("g", 101, "abc", Troll, "wow-like", "gpt-6-astra", "low"));
         Assert.NotEqual(s, EnhancementSignature.Compute("g", null, "abc", Troll, "wow-like", "gpt-6-astra", "low"));

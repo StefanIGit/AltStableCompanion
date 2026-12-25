@@ -1,4 +1,6 @@
 using AltStableCompanion.App.Platform;
+using System.Net.Sockets;
+using System.Net;
 
 namespace AltStableCompanion.App;
 
@@ -25,6 +27,9 @@ internal sealed class SingleInstance : IDisposable
     private readonly Mutex? _mutex;
     private RegisteredWaitHandle? _wait;
     private bool _disposed;
+    private FileStream? _linuxLock;
+    private Socket? _linuxListener;
+    private string? _linuxSocketPath;
 
     /// <summary>This is the instance that runs.</summary>
     public bool First { get; }
@@ -34,6 +39,31 @@ internal sealed class SingleInstance : IDisposable
 
     public SingleInstance()
     {
+        if (OperatingSystem.IsLinux())
+        {
+            try
+            {
+                var runtime = Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR");
+                if (string.IsNullOrWhiteSpace(runtime))
+                    runtime = Path.Combine(Path.GetTempPath(), $"altstable-{Environment.UserName}");
+                Directory.CreateDirectory(runtime);
+                var basePath = Path.Combine(runtime, "altstable-companion");
+                _linuxSocketPath = basePath + ".sock";
+                var lockPath = basePath + ".lock";
+                _linuxLock = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+                First = true;
+            }
+            catch (IOException)
+            {
+                First = false;
+                Blocked = false;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                Blocked = true;
+            }
+            return;
+        }
         try
         {
             _show = new EventWaitHandle(false, EventResetMode.AutoReset, EventName);
@@ -63,6 +93,23 @@ internal sealed class SingleInstance : IDisposable
     /// </summary>
     public bool AskFirstToShow(TimeSpan wait)
     {
+        if (OperatingSystem.IsLinux())
+        {
+            if (_linuxSocketPath is null) return false;
+            try
+            {
+                using var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+                socket.ReceiveTimeout = (int)wait.TotalMilliseconds;
+                socket.Connect(new UnixDomainSocketEndPoint(_linuxSocketPath));
+                socket.Send(new byte[] { 1 });
+                var read = socket.Receive(new byte[1]);
+                return read == 1;
+            }
+            catch (Exception ex) when (ex is SocketException or IOException)
+            {
+                return false;
+            }
+        }
         if (_show is null || _shown is null) return false;
         // This process was started by the player and may take the foreground; hand that on,
         // or the first instance's window opens behind whatever is in front. Best effort.
@@ -75,12 +122,31 @@ internal sealed class SingleInstance : IDisposable
     /// <summary>The window is out: tell the instance that asked.</summary>
     public void Acknowledge()
     {
+        if (OperatingSystem.IsLinux()) return;
         if (!_disposed) _shown?.Set();
     }
 
     /// <summary>Call <paramref name="show"/> whenever a later instance asks. Once the UI exists.</summary>
     public void Listen(Action show)
     {
+        if (OperatingSystem.IsLinux())
+        {
+            if (!First || _linuxSocketPath is null || _disposed) return;
+            try
+            {
+                if (File.Exists(_linuxSocketPath)) File.Delete(_linuxSocketPath);
+                _linuxListener = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+                _linuxListener.Bind(new UnixDomainSocketEndPoint(_linuxSocketPath));
+                _linuxListener.Listen(8);
+                _ = Task.Run(() => LinuxAccept(show));
+            }
+            catch (Exception ex) when (ex is SocketException or IOException)
+            {
+                _linuxListener?.Dispose();
+                _linuxListener = null;
+            }
+            return;
+        }
         if (!First || _show is null || _disposed) return;
         _wait = ThreadPool.RegisterWaitForSingleObject(_show, (_, _) =>
         {
@@ -88,11 +154,44 @@ internal sealed class SingleInstance : IDisposable
         }, null, Timeout.Infinite, executeOnlyOnce: false);
     }
 
+    private async Task LinuxAccept(Action show)
+    {
+        while (!_disposed && _linuxListener is { } listener)
+        {
+            try
+            {
+                using var client = await listener.AcceptAsync();
+                var request = new byte[1];
+                await client.ReceiveAsync(request);
+                if (request[0] == 1)
+                {
+                    show();
+                    await client.SendAsync(new byte[] { 1 });
+                }
+            }
+            catch (Exception ex) when (ex is SocketException or IOException or ObjectDisposedException)
+            {
+                if (!_disposed) continue;
+                break;
+            }
+        }
+    }
+
     /// <summary>On the thread that created it: a mutex is released by the thread that owns it.</summary>
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
+        if (OperatingSystem.IsLinux())
+        {
+            _linuxListener?.Dispose();
+            _linuxLock?.Dispose();
+            if (_linuxSocketPath is not null)
+            {
+                try { File.Delete(_linuxSocketPath); } catch (IOException) { }
+            }
+            return;
+        }
         _wait?.Unregister(null);
         if (First)
         {

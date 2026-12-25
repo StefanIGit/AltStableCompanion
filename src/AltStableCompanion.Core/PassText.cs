@@ -275,8 +275,19 @@ public static class PassText
     /// spends, what off does. Every clause is something the code does; nothing is promised
     /// beyond one attempt per combination.
     /// </summary>
-    public static string EnhanceExplanation(int minLevel, string? codexStatus)
+    public static string EnhanceExplanation(int minLevel, string? codexStatus, string provider = Settings.EnhanceProviderCodex,
+        string apiBaseUrl = Settings.DefaultEnhanceApiBaseUrl, string apiModel = Settings.DefaultEnhanceApiModel)
     {
+        if (provider == Settings.EnhanceProviderApi)
+        {
+            return $"When on, the OpenAI-compatible image API at {apiBaseUrl} is asked for a new picture of each character of level {minLevel} or more "
+                + "that has a portrait and is not hidden - the existing ones too, all of them, when you turn this on. Each request sends the cropped portrait, "
+                + $"the character's race, gender and class, and the enhancement prompt to the API using model {apiModel}. The API key is stored encrypted for this user, "
+                + "is never logged, and is sent only to the configured API endpoint. Your provider's pricing, data handling and usage limits apply. "
+                + "A picture is made on its own only for a character who has none yet, or whose portrait was captured again; changing style, provider, model, endpoint "
+                + "or prompt holds existing pictures until you ask to remake them. Each attempt is made once for a given portrait and settings. Turning enhancement off "
+                + "stops new attempts and cancels the one running; pictures already made stay.";
+        }
         var signedIn = codexStatus is null || codexStatus == CodexImageGen.InstalledNotSignedIn ? "the account the Codex CLI on this PC is signed in to"
             : $"the account the Codex CLI on this PC is signed in to ({codexStatus.Replace("Logged in using ", "")})";
         return $"When on, the Codex CLI on this PC is asked for a new picture of each character of level {minLevel} or more that has a portrait "
@@ -676,24 +687,27 @@ public static class PassText
     /// The question before turning enhancement on: how many pictures it makes at once, from
     /// <see cref="Controller.PlanEnhancement"/>, and what it costs.
     /// </summary>
-    public static string EnhanceConfirm(EnhancePlan plan, bool paused, bool firstStart = false, bool changed = false)
+    public static string EnhanceConfirm(EnhancePlan plan, bool paused, bool firstStart = false, bool changed = false,
+        string provider = Settings.EnhanceProviderCodex)
     {
         var lead = changed ? "That changed while the question was open. " : "";
-        return lead + Confirm(plan, paused, firstStart);
+        return lead + Confirm(plan, paused, firstStart, provider);
     }
 
-    private static string Confirm(EnhancePlan plan, bool paused, bool firstStart)
+    private static string Confirm(EnhancePlan plan, bool paused, bool firstStart, string provider)
     {
-        if (plan.WaitingForCodex) return "Looking for the Codex CLI on this PC…";
+        var api = provider == Settings.EnhanceProviderApi;
+        var unit = api ? "image API request" : "Codex request";
+        var cost = api ? "Your image provider's pricing and usage limits apply." : "Each request uses your Codex usage.";
+        if (plan.WaitingForCodex) return api ? "Checking the configured image API…" : "Looking for the Codex CLI on this PC…";
         if (plan.Refused is { } refused)
         {
             return $"Nothing can be made right now: {refused}. Once that changes, each eligible portrait gets a picture, "
-                + "one Codex request each, which uses your Codex usage.";
+                + $"one {unit} each. {cost}";
         }
         var now = plan.Launch == 0
             ? "Nothing to make right now."
-            : $"This makes {Pictures(plan.Launch)} now, one Codex request each; each request uses your Codex usage, "
-              + "whether or not a picture comes back.";
+            : $"This makes {Pictures(plan.Launch)} now, one {unit} each. {cost} A request may be charged even if no picture comes back.";
         var held = plan.Held == 0 ? ""
             : $" {Pictures(plan.Held)} made with other settings {(plan.Held == 1 ? "stays" : "stay")} as {(plan.Held == 1 ? "it is" : "they are")} until you ask.";
         var later = " After that, each new capture gets a picture the same way.";

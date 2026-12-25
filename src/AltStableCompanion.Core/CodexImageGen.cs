@@ -5,7 +5,8 @@ using System.Text.RegularExpressions;
 namespace AltStableCompanion.Core;
 
 /// <summary>What one generation is asked for.</summary>
-public sealed record CodexJob(string Prompt, string ReferencePng, string Model, string Effort, TimeSpan Timeout);
+public sealed record CodexJob(string Prompt, string ReferencePng, string Model, string Effort, TimeSpan Timeout,
+    string Provider = Settings.EnhanceProviderCodex, string? ApiBaseUrl = null, string? ApiKey = null);
 
 /// <summary>
 /// What came back: the PNG's bytes, or why there are none. <see cref="Failure"/> is a short

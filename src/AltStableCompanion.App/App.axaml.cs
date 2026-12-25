@@ -18,7 +18,7 @@ internal sealed partial class App : Application
     private Controller? _controller;
     private MainViewModel? _viewModel;
     private MainWindow? _window;
-    private Win32TrayIcon? _tray;
+    private ITrayIcon? _tray;
     private IClassicDesktopStyleApplicationLifetime? _desktop;
     private bool _refreshQueued;
     private bool _quitting;
@@ -51,7 +51,9 @@ internal sealed partial class App : Application
 
             _icon = Asset("avares://AltStableCompanion/Assets/tray.ico");
             _busyIcon = Asset("avares://AltStableCompanion/Assets/tray-busy.ico");
-            _tray = new Win32TrayIcon(_icon, Tip(), Menu);
+            _tray = OperatingSystem.IsWindows()
+                ? new Win32TrayIcon(_icon, Tip(), Menu)
+                : new LinuxTrayIcon(_icon, Tip(), Menu);
             _tray.Activated += () => ShowWindow();
             _controller.Note(_tray.Present ? "tray icon added" : "tray icon could not be added - trying again");
             // No icon means no way in: a window that started hidden has to come out.
@@ -61,7 +63,7 @@ internal sealed partial class App : Application
                 if (!present) ShowWindow();
             };
             // The process ending by another road: take the icon out, touch nothing else.
-            AppDomain.CurrentDomain.ProcessExit += (_, _) => _tray?.RemoveIcon();
+            AppDomain.CurrentDomain.ProcessExit += (_, _) => _tray?.Dispose();
 
             // The instance that asked is waiting to hear that the window is out. It hears
             // nothing when this one is on its way out, and tells the player so.
@@ -189,8 +191,10 @@ internal sealed partial class App : Application
         var start = exe ?? Environment.ProcessPath;
         if (problem is not null)
         {
-            NativeMethods.MessageBoxW(0, "The update could not be put in place: " + problem
-                + "\n\nThe version you had is starting again.", "AltStable Companion", NativeMethods.MB_ICONERROR);
+            var message = "The update could not be put in place: " + problem
+                + "\n\nThe version you had is starting again.";
+            if (OperatingSystem.IsWindows()) NativeMethods.MessageBoxW(0, message, "AltStable Companion", NativeMethods.MB_ICONERROR);
+            else Console.Error.WriteLine("AltStable Companion: " + message);
         }
         if (start is not null)
         {
@@ -203,8 +207,9 @@ internal sealed partial class App : Application
             }
             catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
             {
-                NativeMethods.MessageBoxW(0, $"AltStable Companion could not be started again: {ex.Message}\n\nStart it yourself: {start}",
-                    "AltStable Companion", NativeMethods.MB_ICONERROR);
+                var message = $"AltStable Companion could not be started again: {ex.Message}\n\nStart it yourself: {start}";
+                if (OperatingSystem.IsWindows()) NativeMethods.MessageBoxW(0, message, "AltStable Companion", NativeMethods.MB_ICONERROR);
+                else Console.Error.WriteLine("AltStable Companion: " + message);
             }
         }
         _desktop?.Shutdown();

@@ -103,7 +103,13 @@ public static class GoogleTokenStore
         var path = Path.Combine(dataDir, FileName);
         try
         {
-            if (!File.Exists(path) || !OperatingSystem.IsWindows()) return null;
+            if (!File.Exists(path)) return null;
+            if (OperatingSystem.IsLinux())
+            {
+                var linuxPlain = ApiClientFile.LinuxUnprotect(File.ReadAllBytes(path), Entropy, dataDir);
+                return linuxPlain is null ? null : Encoding.UTF8.GetString(linuxPlain) is { Length: > 0 } linuxToken ? linuxToken : null;
+            }
+            if (!OperatingSystem.IsWindows()) return null;
             var plain = ProtectedData.Unprotect(File.ReadAllBytes(path), Entropy, DataProtectionScope.CurrentUser);
             return Encoding.UTF8.GetString(plain) is { Length: > 0 } token ? token : null;
         }
@@ -115,9 +121,15 @@ public static class GoogleTokenStore
 
     public static void Save(string dataDir, string refreshToken)
     {
-        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("the token is kept with Windows' DPAPI");
         Directory.CreateDirectory(dataDir);
         var path = Path.Combine(dataDir, FileName);
+        if (OperatingSystem.IsLinux())
+        {
+            File.WriteAllBytes(path + ".tmp", ApiClientFile.LinuxProtect(Encoding.UTF8.GetBytes(refreshToken), Entropy, dataDir));
+            File.Move(path + ".tmp", path, overwrite: true);
+            return;
+        }
+        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("the token is kept with Windows' DPAPI");
         File.WriteAllBytes(path + ".tmp", ProtectedData.Protect(Encoding.UTF8.GetBytes(refreshToken), Entropy, DataProtectionScope.CurrentUser));
         File.Move(path + ".tmp", path, overwrite: true);
     }

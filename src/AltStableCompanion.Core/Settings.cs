@@ -49,6 +49,38 @@ public sealed record Settings
     public const int DefaultEnhanceMinLevel = 10;
     public const string DefaultEnhanceModel = "gpt-6-astra";
     public const int DefaultEnhanceTimeoutSeconds = 360;
+    public const string EnhanceProviderCodex = "codex";
+    public const string EnhanceProviderApi = "api";
+    public const string DefaultEnhanceApiBaseUrl = "https://api.openai.com/v1";
+    public const string DefaultEnhanceApiModel = "gpt-image-1";
+
+    public string EnhanceProvider
+    {
+        get;
+        init => field = NormalizeEnhanceProvider(value);
+    } = EnhanceProviderCodex;
+
+    public string EnhanceApiBaseUrl
+    {
+        get;
+        init => field = NormalizeEnhanceApiBaseUrl(value);
+    } = DefaultEnhanceApiBaseUrl;
+
+    public string EnhanceApiModel
+    {
+        get;
+        init => field = NormalizeEnhanceApiModel(value);
+    } = DefaultEnhanceApiModel;
+
+    public static string NormalizeEnhanceProvider(string? value) =>
+        string.Equals(value?.Trim(), EnhanceProviderApi, StringComparison.OrdinalIgnoreCase)
+            ? EnhanceProviderApi : EnhanceProviderCodex;
+
+    public static string NormalizeEnhanceApiBaseUrl(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? DefaultEnhanceApiBaseUrl : value.Trim().TrimEnd('/');
+
+    public static string NormalizeEnhanceApiModel(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? DefaultEnhanceApiModel : value.Trim();
 
     // No upper bound: the level cap is the client's to know, and the addon follows it. A
     // level nobody reaches means nobody, which is what it says.
@@ -217,6 +249,9 @@ public sealed record Settings
         && Skin == other.Skin
         && InstallUnknown == other.InstallUnknown
         && Enhance == other.Enhance
+        && EnhanceProvider == other.EnhanceProvider
+        && EnhanceApiBaseUrl == other.EnhanceApiBaseUrl
+        && EnhanceApiModel == other.EnhanceApiModel
         && EnhanceMinLevel == other.EnhanceMinLevel
         && EnhanceStyle == other.EnhanceStyle
         && EnhanceModel == other.EnhanceModel
@@ -263,7 +298,14 @@ public sealed record Settings
     }
 
     public static string DefaultDir =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AltStableCompanion");
+        OperatingSystem.IsLinux()
+            ? Path.Combine(
+                Environment.GetEnvironmentVariable("XDG_CONFIG_HOME")
+                    is { Length: > 0 } config
+                    ? config
+                    : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config"),
+                "AltStableCompanion")
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AltStableCompanion");
 
     public static Settings Load(string dir) => Load(dir, out _);
 

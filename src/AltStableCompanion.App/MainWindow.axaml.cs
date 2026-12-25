@@ -189,9 +189,17 @@ internal sealed partial class MainWindow : Window
         }
         else
         {
-            var padded = NativeMethods.GetSystemMetricsForDpi(NativeMethods.SM_CXPADDEDBORDER, dpi);
-            excessW = 2 * (NativeMethods.GetSystemMetricsForDpi(NativeMethods.SM_CXFRAME, dpi) + padded) / scale;
-            excessH = (NativeMethods.GetSystemMetricsForDpi(NativeMethods.SM_CYFRAME, dpi) + padded) / scale;
+            if (OperatingSystem.IsWindows())
+            {
+                var padded = NativeMethods.GetSystemMetricsForDpi(NativeMethods.SM_CXPADDEDBORDER, dpi);
+                excessW = 2 * (NativeMethods.GetSystemMetricsForDpi(NativeMethods.SM_CXFRAME, dpi) + padded) / scale;
+                excessH = (NativeMethods.GetSystemMetricsForDpi(NativeMethods.SM_CYFRAME, dpi) + padded) / scale;
+            }
+            else
+            {
+                excessW = 0;
+                excessH = 0;
+            }
         }
 
         // No taller than the working area, margins included: a laptop at 150% has less than
@@ -218,6 +226,7 @@ internal sealed partial class MainWindow : Window
     // bottom-right corner.
     private static (bool Left, bool Top) TaskbarEdge()
     {
+        if (!OperatingSystem.IsWindows()) return (false, false);
         var data = new NativeMethods.APPBARDATA { cbSize = (uint)Marshal.SizeOf<NativeMethods.APPBARDATA>() };
         if (NativeMethods.SHAppBarMessage(NativeMethods.ABM_GETTASKBARPOS, ref data) == 0) return (false, false);
         return (data.uEdge == NativeMethods.ABE_LEFT, data.uEdge == NativeMethods.ABE_TOP);

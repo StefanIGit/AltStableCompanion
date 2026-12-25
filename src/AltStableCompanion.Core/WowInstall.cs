@@ -69,7 +69,15 @@ public static class WowInstallLocator
     {
         try
         {
-            return Directory.Exists(dir) && Directory.EnumerateFiles(dir, "Wow*.exe").Any();
+            if (!Directory.Exists(dir)) return false;
+            return Directory.EnumerateFiles(dir)
+                .Any(file =>
+                {
+                    var name = Path.GetFileName(file);
+                    return name.StartsWith("Wow", StringComparison.OrdinalIgnoreCase)
+                        && (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
+                            || (!name.Contains('.') && OperatingSystem.IsLinux()));
+                });
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -189,8 +197,78 @@ public static class WowInstallLocator
                 {
                     yield return Path.Combine(root, DefaultFlavor);
                 }
+                yield return Path.Combine(DefaultRoot, DefaultFlavor);
             }
-            yield return Path.Combine(DefaultRoot, DefaultFlavor);
+            else if (OperatingSystem.IsLinux())
+            {
+                var seen = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var env in new[] { "WOW_DIR", "BATTLE_NET_WOW_DIR" })
+                {
+                    if (Environment.GetEnvironmentVariable(env) is { Length: > 0 } value)
+                    {
+                        var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(value));
+                        if (IsFlavorDir(full) && seen.Add(full)) yield return full;
+                    }
+                }
+                var roots = LinuxCandidateRoots();
+                foreach (var root in roots)
+                {
+                    var candidate = Path.Combine(root, DefaultFlavor);
+                    if (seen.Add(candidate)) yield return candidate;
+                }
+            }
+            else
+            {
+                yield break;
+            }
         }
+    }
+
+    internal static IReadOnlyList<string> LinuxCandidateRoots() => LinuxCandidateRootsFor(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+
+    internal static IReadOnlyList<string> LinuxCandidateRootsFor(string home)
+    {
+        var roots = new List<string>();
+        void Add(string? root)
+        {
+            if (!string.IsNullOrWhiteSpace(root))
+            {
+                var full = Path.GetFullPath(root);
+                if (!roots.Contains(full, StringComparer.Ordinal)) roots.Add(full);
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(home))
+        {
+            Add(Path.Combine(home, ".wine", "drive_c", "Program Files (x86)", "World of Warcraft"));
+            Add(Path.Combine(home, ".wine", "drive_c", "World of Warcraft"));
+            Add(Path.Combine(home, "Games", "battlenet", "drive_c", "Program Files (x86)", "World of Warcraft"));
+            Add(Path.Combine(home, "Games", "World of Warcraft"));
+            var compatRoot = Path.Combine(home, ".steam", "steam", "steamapps", "compatdata");
+            if (Directory.Exists(compatRoot))
+            {
+                try
+                {
+                    foreach (var pfx in Directory.EnumerateDirectories(compatRoot, "*", SearchOption.TopDirectoryOnly))
+                        Add(Path.Combine(pfx, "pfx", "drive_c", "Program Files (x86)", "World of Warcraft"));
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                }
+            }
+        }
+
+        foreach (var env in new[] { "BATTLE_NET_WOW_DIR", "WOW_DIR", "WINEPREFIX" })
+        {
+            if (Environment.GetEnvironmentVariable(env) is { Length: > 0 } value)
+            {
+                if (env == "WINEPREFIX")
+                    Add(Path.Combine(value, "drive_c", "Program Files (x86)", "World of Warcraft"));
+                else
+                    Add(Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(value)) ?? value);
+            }
+        }
+
+        return roots;
     }
 }

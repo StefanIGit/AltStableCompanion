@@ -23,8 +23,8 @@ Only on your PC:
 
 - **`%APPDATA%\AltStableCompanion`**: its settings, its log, the armory and enhanced
   pictures it keeps for each character, and - only if you set them up - your Blizzard API
-  client, your Warcraft Logs API client and your Google sign-in. Those three are encrypted
-  for your Windows user (Windows DPAPI), never written to the log, and never included in a
+  client, your Warcraft Logs API client, your Google sign-in and (if configured) your image
+  API key. These credentials are encrypted locally, never written to the log, and never included in a
   diagnostics file. With the
   Google Sheet, the settings also hold your spreadsheet's ID and address. With Warcraft
   Logs, `warcraftlogs.json` there holds what Warcraft Logs answered for each character (its
@@ -48,6 +48,7 @@ Nothing, except for the features you turn on or press:
 | Your own Blizzard API client | `oauth.battle.net`, `us.api.blizzard.com` (Blizzard) | your client's ID and secret, to the first only, for a token; then one request per character, naming it |
 | Your own Warcraft Logs API client, once saved: on Test, on Fetch rankings now, and once after the game closes | `forever.warcraftlogs.com` (Warcraft Logs) | your client's ID and secret, to `/oauth/token` only, for a token; then questions to `/api/v2/client`: on Test, the hour's points left and the raid zones; on a fetch, each character's name, ruleset and region (to find it), then its Warcraft Logs id (for its raid rankings) |
 | Enhanced portraits | the Codex CLI on your PC, which sends it to OpenAI under the ChatGPT account it is signed in to | each portrait to redraw, with a prompt naming the character's gender, race and class and the art style you chose |
+| Enhanced portraits with the image API provider selected | the image API base URL you configured | each cropped portrait and a prompt containing the character's gender, race, class and chosen style; the saved API key is sent as authorization |
 | Codex model list (with enhanced portraits on, or when you open the list) | the Codex CLI on your PC (`codex debug models`), which may refresh it from OpenAI under the ChatGPT account it is signed in to | a request for the models your account is offered; nothing about your characters |
 | Check for updates | `api.github.com`, `github.com` | a request for this project's list of releases; the new version's file when you press Update now |
 | Google Sheet | Google (see below) | your characters' data, into your own spreadsheet |

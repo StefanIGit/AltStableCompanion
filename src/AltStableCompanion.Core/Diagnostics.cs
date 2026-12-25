@@ -46,7 +46,7 @@ public static partial class Diagnostics
         sb.AppendLine(CultureInfo.InvariantCulture, $"Written {now:yyyy-MM-dd HH:mm:ss}");
         sb.AppendLine();
         sb.AppendLine(CultureInfo.InvariantCulture, $"App:        {PassText.VersionLine(facts.AppVersion)}");
-        sb.AppendLine(CultureInfo.InvariantCulture, $"Windows:    {RuntimeInformation.OSDescription} ({RuntimeInformation.OSArchitecture})");
+        sb.AppendLine(CultureInfo.InvariantCulture, $"{(OperatingSystem.IsWindows() ? "Windows" : OperatingSystem.IsLinux() ? "Linux" : "OS").PadRight(11)}: {RuntimeInformation.OSDescription} ({RuntimeInformation.OSArchitecture})");
 
         var install = facts.Install;
         sb.AppendLine(CultureInfo.InvariantCulture, $"WoW folder: {install?.FlavorDir ?? "none"} ({facts.HowFound})");

@@ -10,7 +10,10 @@ permissions:
 
 jobs:
   build:
-    runs-on: windows-latest
+    strategy:
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -20,4 +23,5 @@ jobs:
       - name: Build
         run: dotnet build -warnaserror --nologo -c Release
       - name: Test
+        if: runner.os == 'Windows'
         run: dotnet test --no-build --nologo -c Release

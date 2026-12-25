@@ -4,8 +4,6 @@ using AltStableCompanion.Core;
 using Avalonia;
 using Avalonia.Controls;
 
-[assembly: SupportedOSPlatform("windows")]
-
 namespace AltStableCompanion.App;
 
 internal static class Program
@@ -20,16 +18,14 @@ internal static class Program
         var (options, error) = StartupOptions.Parse(args);
         if (options is null)
         {
-            NativeMethods.MessageBoxW(0, error + "\n\nNothing was started.", Title, NativeMethods.MB_ICONERROR);
+            ShowError(error + "\n\nNothing was started.");
             return 2;
         }
 
         var instance = new SingleInstance();
         if (instance.Blocked)
         {
-            NativeMethods.MessageBoxW(0,
-                "AltStable Companion seems to be running already, under another account or as administrator.\n\n"
-                + "Close that one first. Nothing was started.", Title, NativeMethods.MB_ICONERROR);
+            ShowError("AltStable Companion seems to be running already.\n\nClose that one first. Nothing was started.");
             return 3;
         }
         if (!instance.First)
@@ -38,9 +34,8 @@ internal static class Program
             {
                 // Its folders would be ignored by the instance that is running. Say so, rather
                 // than open that one's window as if they had been used.
-                NativeMethods.MessageBoxW(0,
-                    "AltStable Companion is already running, so --wow-dir and --data-dir were not used.\n\n"
-                    + "Quit it from its tray icon, then start this again.", Title, NativeMethods.MB_ICONERROR);
+                ShowError("AltStable Companion is already running, so --wow-dir and --data-dir were not used.\n\n"
+                    + "Quit it from its tray icon, then start this again.");
                 instance.Dispose();
                 return 1;
             }
@@ -49,16 +44,15 @@ internal static class Program
             var answered = options.Minimized || instance.AskFirstToShow(TimeSpan.FromSeconds(5));
             instance.Dispose();
             if (answered) return 0;
-            NativeMethods.MessageBoxW(0,
-                "AltStable Companion is closing - it is finishing the portraits it was working on.\n\n"
-                + "Start it again in a moment.", Title, NativeMethods.MB_ICONINFORMATION);
+            ShowMessage("AltStable Companion is closing - it is finishing the portraits it was working on.\n\n"
+                + "Start it again in a moment.");
             return 4;
         }
 
         // Only now, as the instance that runs, is anything created on disk.
         if (options.PrepareDataDir() is { } unusable)
         {
-            NativeMethods.MessageBoxW(0, unusable + "\n\nNothing was started.", Title, NativeMethods.MB_ICONERROR);
+            ShowError(unusable + "\n\nNothing was started.");
             instance.Dispose();
             return 2;
         }
@@ -88,4 +82,16 @@ internal static class Program
         AppBuilder.Configure<App>()
             .UsePlatformDetect()
             .LogToTrace();
+
+    private static void ShowError(string text)
+    {
+        if (OperatingSystem.IsWindows()) NativeMethods.MessageBoxW(0, text, Title, NativeMethods.MB_ICONERROR);
+        else Console.Error.WriteLine(Title + ": " + text);
+    }
+
+    private static void ShowMessage(string text)
+    {
+        if (OperatingSystem.IsWindows()) NativeMethods.MessageBoxW(0, text, Title, NativeMethods.MB_ICONINFORMATION);
+        else Console.WriteLine(Title + ": " + text);
+    }
 }

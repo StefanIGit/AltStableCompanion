@@ -15,10 +15,14 @@ public sealed record EnhanceHooks(
     /// The real thing: the CLI on PATH, its own home, its login status - looked for at each
     /// call, since the player may install Codex, or remove it, while the app runs.
     /// </summary>
+    private static readonly HttpClient ImageApiHttp = new();
+
     public static EnhanceHooks Real() => new(
-        (job, dir, ct) => CodexImageGen.Find() is { } exe
-            ? new CodexImageGen(exe, CodexImageGen.DefaultHome()).GenerateAsync(job, dir, ct)
-            : Task.FromResult(new CodexResult(null, "codex is not on PATH", "")),
+        (job, dir, ct) => job.Provider == Settings.EnhanceProviderApi
+            ? new ImageApiGen(ImageApiHttp).GenerateAsync(job, job.ApiBaseUrl ?? "", job.ApiKey ?? "", ct)
+            : CodexImageGen.Find() is { } exe
+                ? new CodexImageGen(exe, CodexImageGen.DefaultHome()).GenerateAsync(job, dir, ct)
+                : Task.FromResult(new CodexResult(null, "codex is not on PATH", "")),
         async ct => CodexImageGen.Find() is { } exe ? await CodexImageGen.LoginStatusAsync(exe, ct) ?? CodexImageGen.InstalledNotSignedIn : null,
         async ct => CodexImageGen.Find() is { } exe ? await CodexImageGen.ListModelsAsync(exe, ct) : null);
 }
@@ -32,7 +36,7 @@ public sealed record EnhanceHooks(
 public sealed record EnhancePlan(int Launch, int Held, int Done, string? Refused = null)
 {
     /// <summary>The <see cref="Refused"/> of a count asked for before the Codex CLI was looked for: ask again once it has been.</summary>
-    public const string CodexNotLookedFor = "the Codex CLI has not been looked for yet";
+    public const string CodexNotLookedFor = "the enhancement provider has not been checked yet";
 
     public bool WaitingForCodex => Refused == CodexNotLookedFor;
 }
@@ -72,7 +76,7 @@ public sealed partial class Controller
     private Placement? _batch;                                           // this wake's placement, reused across its launches
 
     /// <summary>One wake's placement of the candidates: who is to launch, under which settings.</summary>
-    private sealed record Placement((string Style, string Model, string Effort, int Level) Settings, int Generation,
+    private sealed record Placement((string Style, string Model, string Effort, int Level, string? Context) Settings, int Generation,
         List<(EnhanceCandidate C, Primary P, string Signature)> Launch, int Done)
     {
         public int Launched;
@@ -114,7 +118,7 @@ public sealed partial class Controller
 
     /// <summary>What one launch carries from its preparation to its publication.</summary>
     private sealed record EnhanceJob(string Guid, string Base, string Name, string Signature, string SourceHash,
-        CutoutMeta PrimaryMeta, string Style, string Dir, CodexJob Codex, int Generation, string InstallDir, string PrimaryPath,
+        CutoutMeta PrimaryMeta, string Style, string Dir, CodexJob Codex, string? SignatureContext, int Generation, string InstallDir, string PrimaryPath,
         string AccountsDir, int Run);
 
     /// <summary>The worker is nudged: something that decides who is eligible changed.</summary>
@@ -144,7 +148,7 @@ public sealed partial class Controller
                 lock (_gate) { if (_stopping) return; }
                 // Read with each look for Codex while enhancing; never while off and unasked -
                 // a refresh may reach OpenAI.
-                if (await ProbeCodexAsync() && EnhanceOn()) StartListing(probe: false);
+                if (await ProbeCodexAsync() && EnhanceOn() && ProviderIsCodex()) StartListing(probe: false);
                 _batch = null;   // a wake looks at everyone again; the launches of one wake share that look
                 while (true)
                 {
@@ -158,7 +162,8 @@ public sealed partial class Controller
                         abandon = _stopping ? "the app is stopping"
                             : !_settings.Enhance ? "turned off before the launch"
                             : _settings.EnhanceStyle != job.Style ? "the style changed before the launch"
-                            : _settings.EnhanceModel != job.Codex.Model ? "the model changed before the launch"
+                            : ActiveModel(_settings) != job.Codex.Model || _settings.EnhanceProvider != job.Codex.Provider
+                                || ApiContext(_settings) != job.SignatureContext ? "the enhancement provider or model changed before the launch"
                             : job.Generation != _generation ? "the game changed before the launch"
                             : null;
                         cts = abandon is null ? _jobCts = new CancellationTokenSource() : new CancellationTokenSource();
@@ -201,7 +206,21 @@ public sealed partial class Controller
             _reprobeCodex = false;
         }
         if (!probe) return false;
-        var status = await _enhance!.CodexFound(_enhanceStop.Token);
+        Settings settings;
+        lock (_gate) settings = _settings;
+        string? status;
+        if (settings.EnhanceProvider == Settings.EnhanceProviderApi)
+        {
+            status = EnhanceApiKeyStore.Load(_dataDir) is { Length: > 0 }
+                && ImageApiGen.TryEndpoint(settings.EnhanceApiBaseUrl, out _, out _)
+                && !string.IsNullOrWhiteSpace(settings.EnhanceApiModel)
+                    ? ImageApiGen.ConfiguredStatus
+                    : null;
+        }
+        else
+        {
+            status = await _enhance!.CodexFound(_enhanceStop.Token);
+        }
         lock (_gate) Probed(status);
         Changed?.Invoke();
         return true;
@@ -217,8 +236,17 @@ public sealed partial class Controller
     }
 
     private bool EnhanceOn() { lock (_gate) return _settings.Enhance; }
+    private bool ProviderIsCodex() { lock (_gate) return _settings.EnhanceProvider == Settings.EnhanceProviderCodex; }
 
     private static bool SignedIn(string? status) => status is not null && status != CodexImageGen.InstalledNotSignedIn;
+
+    private static string ActiveModel(Settings settings) =>
+        settings.EnhanceProvider == Settings.EnhanceProviderApi ? settings.EnhanceApiModel : settings.EnhanceModel;
+
+    private static string? ApiContext(Settings settings) =>
+        settings.EnhanceProvider == Settings.EnhanceProviderApi
+            ? settings.EnhanceApiBaseUrl.TrimEnd('/') + "|" + settings.EnhanceApiModel
+            : null;
 
     /// <summary>
     /// The window opened the model list (#105): whether Codex is signed in is looked at again -
@@ -230,7 +258,7 @@ public sealed partial class Controller
     {
         lock (_gate)
         {
-            if (_stopping || _enhance?.CodexModels is null) return;
+            if (_stopping || _settings.EnhanceProvider != Settings.EnhanceProviderCodex || _enhance?.CodexModels is null) return;
             _listProbe |= probe;
             if (_listing) { _listAgain = true; return; }
             _listing = true;
@@ -340,13 +368,15 @@ public sealed partial class Controller
             // whether enhancing is on or not. Not while paused: nothing is written then.
             if (!shell.FirstStart && !shell.Paused) RestoreFromOriginals(install, generation);
             if (!settings.Enhance || shell.FirstStart || shell.Paused) return Idle(null);
-            if (codex is null) return Idle("the Codex CLI is not on this PC");
+            if (codex is null) return Idle(settings.EnhanceProvider == Settings.EnhanceProviderApi
+                ? "the image API is not configured; check its URL, model and saved key"
+                : "the Codex CLI is not on this PC");
             if (!install.RosterDrawsEnhanced) return Idle("the installed AltStable Roster cannot draw enhanced pictures");
 
             var folder = new CutoutFolder(install.CutoutAddonDir);
             if (!folder.Exists) return Idle("no portraits yet");
             var batch = _batch;
-            var under = (settings.EnhanceStyle, settings.EnhanceModel, settings.EnhanceEffort, settings.EnhanceMinLevel);
+            var under = (settings.EnhanceStyle, ActiveModel(settings), settings.EnhanceEffort, settings.EnhanceMinLevel, ApiContext(settings));
             // A wake that arrived during the last generation - a pass after a roster or file
             // change, a setting - means the look is stale: a character hidden meanwhile, or an
             // account that can no longer be read, must not be sent from the old list.
@@ -401,7 +431,7 @@ public sealed partial class Controller
                     continue;
                 }
                 var signature = EnhancementSignature.Compute(c.Guid, meta.Epoch, sourceHash, c.Character,
-                    settings.EnhanceStyle, settings.EnhanceModel, settings.EnhanceEffort);
+                    settings.EnhanceStyle, ActiveModel(settings), settings.EnhanceEffort, ApiContext(settings));
                 if (signature != placed) { _batch = null; return PrepareEnhancement(); }
                 AttemptHistory history;
                 try
@@ -439,13 +469,20 @@ public sealed partial class Controller
                     _log?.Write($"enhance: the job folder could not be made: {ex.Message}");
                     return Idle("the job folder could not be made - see the log");
                 }
+                var apiKey = settings.EnhanceProvider == Settings.EnhanceProviderApi ? EnhanceApiKeyStore.Load(_dataDir) : null;
+                if (settings.EnhanceProvider == Settings.EnhanceProviderApi && apiKey is null)
+                {
+                    TryDeleteDir(dir);
+                    return Idle("the image API key is missing or unreadable; save it again");
+                }
                 // The record, before the launch: whatever happens from here, this signature was attempted.
                 try
                 {
                     history.Begin(new Attempt
                     {
                         Signature = signature, Base = c.FileBase, Started = _clock(),
-                        Style = settings.EnhanceStyle, Model = settings.EnhanceModel, Effort = settings.EnhanceEffort,
+                        Style = settings.EnhanceStyle, Model = ActiveModel(settings), Provider = settings.EnhanceProvider,
+                        Effort = settings.EnhanceEffort,
                         Prompt = EnhancementPrompt.Version, Epoch = meta.Epoch, SourceHash = sourceHash,
                         Source = now.Armory ? Attempt.FromArmory : Attempt.FromCapture,
                         Confirmed = confirmed ? true : null,
@@ -459,9 +496,11 @@ public sealed partial class Controller
                 }
                 // The player's "Check now" is spent on this attempt, whatever comes of it.
                 AskedDone(c.Guid);
+                var model = ActiveModel(settings);
                 var codexJob = new CodexJob(EnhancementPrompt.Build(c.Character, settings.EnhanceStyle),
-                    Path.Combine(dir, "reference.png"), settings.EnhanceModel, settings.EnhanceEffort,
-                    TimeSpan.FromSeconds(settings.EnhanceTimeoutSeconds));
+                    Path.Combine(dir, "reference.png"), model, settings.EnhanceEffort,
+                    TimeSpan.FromSeconds(settings.EnhanceTimeoutSeconds), settings.EnhanceProvider,
+                    settings.EnhanceApiBaseUrl, apiKey);
                 lock (_gate)
                 {
                     _enhanceRefused = null;
@@ -471,9 +510,9 @@ public sealed partial class Controller
                 // The row says "Enhancing" from now: the record is open.
                 RefreshAfterEnhancement(folder, generation, null);
                 Changed?.Invoke();
-                _log?.Write($"enhance: {c.Character.Name} ({c.FileBase}), {settings.EnhanceStyle}, {settings.EnhanceModel} {settings.EnhanceEffort}");
+                _log?.Write($"enhance: {c.Character.Name} ({c.FileBase}), {settings.EnhanceProvider}, {settings.EnhanceStyle}, {model}");
                 return new EnhanceJob(c.Guid, c.FileBase, c.Character.Name, signature, sourceHash, meta, settings.EnhanceStyle,
-                    dir, codexJob, generation, install.CutoutAddonDir, primary, install.AccountsDir, run);
+                    dir, codexJob, ApiContext(settings), generation, install.CutoutAddonDir, primary, install.AccountsDir, run);
             }
             return Idle(null, keepHeld: true);
         }
@@ -482,7 +521,7 @@ public sealed partial class Controller
     // Under _passGate. Everyone eligible, placed: to launch (in roster order), held (offered to
     // the window, by name, sorted), or done. Null when the roster refuses.
     private Placement? Place(CutoutFolder folder, WowInstall install, Settings settings, int generation,
-        (string Style, string Model, string Effort, int Level) under)
+        (string Style, string Model, string Effort, int Level, string? Context) under)
     {
         HashSet<string> allowed;
         lock (_gate) { allowed = [.. _remakeAllowed]; }
@@ -559,7 +598,7 @@ public sealed partial class Controller
                 continue;
             }
             var signature = EnhancementSignature.Compute(c.Guid, meta.Epoch, sourceHash, c.Character,
-                settings.EnhanceStyle, settings.EnhanceModel, settings.EnhanceEffort);
+                settings.EnhanceStyle, ActiveModel(settings), settings.EnhanceEffort, ApiContext(settings));
             AttemptHistory history;
             try
             {
@@ -708,7 +747,9 @@ public sealed partial class Controller
         if (install is null) return new(0, 0, 0, "no WoW folder is chosen");
         // Not looked for is not "not there": the window asks again once it has been.
         if (!probed) return new(0, 0, 0, EnhancePlan.CodexNotLookedFor);
-        if (codex is null) return new(0, 0, 0, "the Codex CLI is not on this PC");
+        if (codex is null) return new(0, 0, 0, settings.EnhanceProvider == Settings.EnhanceProviderApi
+            ? "the image API is not configured; check its URL, model and saved key"
+            : "the Codex CLI is not on this PC");
         if (!install.RosterDrawsEnhanced) return new(0, 0, 0, "the installed AltStable Roster cannot draw enhanced pictures");
         var folder = new CutoutFolder(install.CutoutAddonDir);
         if (!folder.Exists) return new(0, 0, 0);
@@ -1091,6 +1132,69 @@ public sealed partial class Controller
     /// </summary>
     public void SetEnhanceOptions(int minLevel, string style, string? model = null) => UpdateEnhance(null, minLevel, style, model);
 
+    public void SetEnhanceProvider(string provider)
+    {
+        var normalized = Settings.NormalizeEnhanceProvider(provider);
+        ChangeSettings(s => s with { EnhanceProvider = normalized });
+    }
+
+    public void SetEnhanceApiOptions(string baseUrl, string model)
+    {
+        var url = Settings.NormalizeEnhanceApiBaseUrl(baseUrl);
+        if (!ImageApiGen.TryEndpoint(url, out _, out var problem))
+            throw new ArgumentException(problem, nameof(baseUrl));
+        if (string.IsNullOrWhiteSpace(model)) throw new ArgumentException("An image API model is required.", nameof(model));
+        ChangeSettings(s => s with { EnhanceApiBaseUrl = url, EnhanceApiModel = Settings.NormalizeEnhanceApiModel(model) });
+    }
+
+    public void SetEnhanceApiKey(string key)
+    {
+        EnhanceApiKeyStore.Save(_dataDir, key);
+        CancellationTokenSource? cancel = null;
+        lock (_gate)
+        {
+            _current = _current with { EnhanceApiKeySaved = true, CodexStatus = null, CodexProbed = false };
+            _codexStatus = null;
+            _codexProbed = false;
+            _reprobeCodex = true;
+            if (_settings.EnhanceProvider == Settings.EnhanceProviderApi)
+            {
+                cancel = _jobCts;
+                _jobCts = null;
+            }
+        }
+        cancel?.Cancel();
+        Changed?.Invoke();
+        WakeEnhancer();
+    }
+
+    public void RemoveEnhanceApiKey()
+    {
+        EnhanceApiKeyStore.Remove(_dataDir);
+        CancellationTokenSource? cancel;
+        lock (_gate)
+        {
+            cancel = ChangeEnhance(_settings with { Enhance = false });
+            _current = _current with { EnhanceApiKeySaved = false, CodexStatus = null, CodexProbed = false };
+            _codexStatus = null;
+            _codexProbed = false;
+            _reprobeCodex = true;
+        }
+        AfterEnhanceChange(cancel);
+    }
+
+    private void ChangeSettings(Func<Settings, Settings> change)
+    {
+        CancellationTokenSource? cancel;
+        lock (_gate)
+        {
+            var after = change(_settings);
+            if (_settings == after) return;
+            cancel = ChangeEnhance(after);
+        }
+        AfterEnhanceChange(cancel);
+    }
+
     private void UpdateEnhance(bool? on, int minLevel, string style, string? model)
     {
         CancellationTokenSource? cancel;
@@ -1109,8 +1213,14 @@ public sealed partial class Controller
     private CancellationTokenSource? ChangeEnhance(Settings after)
     {
         if (_settings == after) return null;
+        var providerChanged = _settings.EnhanceProvider != after.EnhanceProvider;
         CancellationTokenSource? cancel = null;
-        if (!after.Enhance || _settings.EnhanceStyle != after.EnhanceStyle || _settings.EnhanceModel != after.EnhanceModel)
+        if (!after.Enhance
+            || _settings.EnhanceStyle != after.EnhanceStyle
+            || _settings.EnhanceModel != after.EnhanceModel
+            || _settings.EnhanceProvider != after.EnhanceProvider
+            || _settings.EnhanceApiBaseUrl != after.EnhanceApiBaseUrl
+            || _settings.EnhanceApiModel != after.EnhanceApiModel)
         {
             cancel = _jobCts;
             _jobCts = null;
@@ -1120,7 +1230,18 @@ public sealed partial class Controller
         Write();
         _reprobeCodex = after.Enhance;
         _batch = null;
-        _current = _current with { Enhance = after.Enhance, EnhanceMinLevel = after.EnhanceMinLevel, EnhanceStyle = after.EnhanceStyle, EnhanceModel = after.EnhanceModel };
+        _current = _current with
+        {
+            Enhance = after.Enhance,
+            EnhanceMinLevel = after.EnhanceMinLevel,
+            EnhanceStyle = after.EnhanceStyle,
+            EnhanceModel = after.EnhanceModel,
+            EnhanceProvider = after.EnhanceProvider,
+            EnhanceApiBaseUrl = after.EnhanceApiBaseUrl,
+            EnhanceApiModel = after.EnhanceApiModel,
+            CodexStatus = providerChanged ? null : _current.CodexStatus,
+            CodexProbed = !providerChanged && _current.CodexProbed,
+        };
         return cancel;
     }
 

@@ -21,7 +21,9 @@ The path of the built exe.
 param(
     [Parameter(Mandatory)] [string]$Stage,
     [string]$Revision = "",
-    [string]$GoogleClient = ""
+    [string]$GoogleClient = "",
+    [ValidateSet("win-x64", "linux-x64")]
+    [string]$Runtime = "win-x64"
 )
 
 $ErrorActionPreference = "Stop"
@@ -29,7 +31,7 @@ $RepoRoot = Split-Path -Parent $PSScriptRoot
 $Project = Join-Path $RepoRoot "src\AltStableCompanion.App\AltStableCompanion.App.csproj"
 
 if (Test-Path -LiteralPath $Stage) { Remove-Item -LiteralPath $Stage -Recurse -Force }
-$publish = @($Project, "-c", "Release", "-r", "win-x64", "-o", $Stage, "--nologo", "-v", "q", "-warnaserror")
+$publish = @($Project, "-c", "Release", "-r", $Runtime, "-o", $Stage, "--nologo", "-v", "q", "-warnaserror")
 if ($Revision) { $publish += "-p:SourceRevisionId=$Revision" }
 if ($GoogleClient) {
     if (-not (Test-Path -LiteralPath $GoogleClient -PathType Leaf)) { throw "The Google client '$GoogleClient' does not exist." }
@@ -38,6 +40,7 @@ if ($GoogleClient) {
 dotnet publish @publish
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed ($LASTEXITCODE)" }
 
-$built = Join-Path $Stage "AltStableCompanion.exe"
-if (-not (Test-Path -LiteralPath $built)) { throw "The build did not produce AltStableCompanion.exe" }
+$fileName = if ($Runtime -eq "win-x64") { "AltStableCompanion.exe" } else { "AltStableCompanion" }
+$built = Join-Path $Stage $fileName
+if (-not (Test-Path -LiteralPath $built)) { throw "The build did not produce $fileName" }
 $built

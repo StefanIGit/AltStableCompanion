@@ -29,7 +29,7 @@ internal sealed record TrayMenuItem(string? Text, Action? Chosen = null, bool Ch
 ///   it would succeed. It is tried again until it does.</item>
 /// </list>
 /// </summary>
-internal sealed class Win32TrayIcon : IDisposable
+internal sealed class Win32TrayIcon : ITrayIcon
 {
     private const string ClassName = "AltStableCompanion.Tray";
     private const uint CallbackMessage = WM_APP + 1;
