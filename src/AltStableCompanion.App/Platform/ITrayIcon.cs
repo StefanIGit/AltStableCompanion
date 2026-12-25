@@ -2,6 +2,7 @@ namespace AltStableCompanion.App.Platform;
 
 internal interface ITrayIcon : IDisposable
 {
+    /// <summary>Whether the desktop confirmed the icon is available for hiding the window.</summary>
     bool Present { get; }
     event Action? Activated;
     event Action<bool>? PresenceChanged;

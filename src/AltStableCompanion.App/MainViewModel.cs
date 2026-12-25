@@ -981,6 +981,12 @@ internal sealed class MainViewModel : ObservableObject, IDisposable
         set { if (value) _controller.SetEnhanceProvider(Settings.EnhanceProviderApi); }
     }
 
+    public bool IsOpenCodeProvider
+    {
+        get => _enhanceProvider == Settings.EnhanceProviderOpenCode;
+        set { if (value) _controller.SetEnhanceProvider(Settings.EnhanceProviderOpenCode); }
+    }
+
     public string EnhanceApiBaseUrlInput
     {
         get => _enhanceApiBaseUrlInput;
@@ -1118,7 +1124,7 @@ internal sealed class MainViewModel : ObservableObject, IDisposable
     /// <summary>Why the box cannot be used, or null.</summary>
     public string? EnhanceUnavailable => !_rosterCapable
         ? "The installed AltStable Roster cannot draw enhanced pictures yet: update the addon."
-        : _enhanceProvider == Settings.EnhanceProviderApi
+        : _enhanceProvider is Settings.EnhanceProviderApi or Settings.EnhanceProviderOpenCode
             ? !_enhanceApiKeySaved ? "Save an image API key and apply a valid API URL and model to enable AI enhancement."
                 : !ImageApiGen.TryEndpoint(_enhanceApiBaseUrl, out _, out var problem) ? problem
                 : null
@@ -1408,7 +1414,7 @@ internal sealed class MainViewModel : ObservableObject, IDisposable
         if (_enhanceProvider != now.EnhanceProvider)
         {
             _enhanceProvider = now.EnhanceProvider;
-            Raise(nameof(IsCodexProvider)); Raise(nameof(IsApiProvider));
+            Raise(nameof(IsCodexProvider)); Raise(nameof(IsApiProvider)); Raise(nameof(IsOpenCodeProvider));
         }
         if (_enhanceApiBaseUrl != now.EnhanceApiBaseUrl)
         {

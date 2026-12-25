@@ -80,6 +80,7 @@ internal sealed partial class MainWindow : Window
 
     /// <summary>Set when the app is going: the close is then a close.</summary>
     public bool Quitting { get; set; }
+    public event Action? QuitRequested;
 
     protected override void OnOpened(EventArgs e)
     {
@@ -248,14 +249,16 @@ internal sealed partial class MainWindow : Window
         ToolTip.SetTip(MaximizeButton, maximized ? "Restore" : "Maximise");
     }
 
-    // Closing the window leaves the app in the tray. Only the player's own close is turned
-    // into that: Windows shutting down, or the app quitting, has to get its close.
+    // On Windows the tray is dependable, so closing hides the window. Linux desktop tray
+    // support is optional and can be invisible: closing must quit rather than strand the app.
     protected override void OnClosing(WindowClosingEventArgs e)
     {
         if (!Quitting && e.CloseReason == WindowCloseReason.WindowClosing)
         {
             e.Cancel = true;
-            Hide();
+            if (OperatingSystem.IsLinux())
+                Avalonia.Threading.Dispatcher.UIThread.Post(() => QuitRequested?.Invoke());
+            else Hide();
         }
         base.OnClosing(e);
     }

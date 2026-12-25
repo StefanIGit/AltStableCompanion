@@ -278,9 +278,10 @@ public static class PassText
     public static string EnhanceExplanation(int minLevel, string? codexStatus, string provider = Settings.EnhanceProviderCodex,
         string apiBaseUrl = Settings.DefaultEnhanceApiBaseUrl, string apiModel = Settings.DefaultEnhanceApiModel)
     {
-        if (provider == Settings.EnhanceProviderApi)
+        if (provider is Settings.EnhanceProviderApi or Settings.EnhanceProviderOpenCode)
         {
-            return $"When on, the OpenAI-compatible image API at {apiBaseUrl} is asked for a new picture of each character of level {minLevel} or more "
+            var providerName = provider == Settings.EnhanceProviderOpenCode ? "OpenCode Console image API" : "OpenAI-compatible image API";
+            return $"When on, the {providerName} at {apiBaseUrl} is asked for a new picture of each character of level {minLevel} or more "
                 + "that has a portrait and is not hidden - the existing ones too, all of them, when you turn this on. Each request sends the cropped portrait, "
                 + $"the character's race, gender and class, and the enhancement prompt to the API using model {apiModel}. The API key is stored encrypted for this user, "
                 + "is never logged, and is sent only to the configured API endpoint. Your provider's pricing, data handling and usage limits apply. "
@@ -696,8 +697,9 @@ public static class PassText
 
     private static string Confirm(EnhancePlan plan, bool paused, bool firstStart, string provider)
     {
-        var api = provider == Settings.EnhanceProviderApi;
-        var unit = api ? "image API request" : "Codex request";
+        var api = provider is Settings.EnhanceProviderApi or Settings.EnhanceProviderOpenCode;
+        var providerName = provider == Settings.EnhanceProviderOpenCode ? "OpenCode image API" : "image API";
+        var unit = api ? $"{providerName} request" : "Codex request";
         var cost = api ? "Your image provider's pricing and usage limits apply." : "Each request uses your Codex usage.";
         if (plan.WaitingForCodex) return api ? "Checking the configured image API…" : "Looking for the Codex CLI on this PC…";
         if (plan.Refused is { } refused)

@@ -51,8 +51,11 @@ public sealed record Settings
     public const int DefaultEnhanceTimeoutSeconds = 360;
     public const string EnhanceProviderCodex = "codex";
     public const string EnhanceProviderApi = "api";
+    public const string EnhanceProviderOpenCode = "opencode";
     public const string DefaultEnhanceApiBaseUrl = "https://api.openai.com/v1";
+    public const string DefaultEnhanceOpenCodeBaseUrl = "https://opencode.ai/inference/openai/v1";
     public const string DefaultEnhanceApiModel = "gpt-image-1";
+    public const string DefaultEnhanceOpenCodeModel = "gpt-image-2.5-sunburst";
 
     public string EnhanceProvider
     {
@@ -74,7 +77,9 @@ public sealed record Settings
 
     public static string NormalizeEnhanceProvider(string? value) =>
         string.Equals(value?.Trim(), EnhanceProviderApi, StringComparison.OrdinalIgnoreCase)
-            ? EnhanceProviderApi : EnhanceProviderCodex;
+            ? EnhanceProviderApi
+            : string.Equals(value?.Trim(), EnhanceProviderOpenCode, StringComparison.OrdinalIgnoreCase)
+                ? EnhanceProviderOpenCode : EnhanceProviderCodex;
 
     public static string NormalizeEnhanceApiBaseUrl(string? value) =>
         string.IsNullOrWhiteSpace(value) ? DefaultEnhanceApiBaseUrl : value.Trim().TrimEnd('/');

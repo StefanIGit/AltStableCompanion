@@ -12,6 +12,12 @@ public sealed class ImageApiGen(HttpClient http)
     public const string ConfiguredStatus = "OpenAI-compatible image API configured";
 
     public async Task<CodexResult> GenerateAsync(CodexJob job, string baseUrl, string apiKey, CancellationToken ct)
+        => await GenerateAsync(job, baseUrl, apiKey, "image", ct);
+
+    public async Task<CodexResult> GenerateOpenCodeAsync(CodexJob job, string baseUrl, string apiKey, CancellationToken ct)
+        => await GenerateAsync(job, baseUrl, apiKey, "image[]", ct);
+
+    private async Task<CodexResult> GenerateAsync(CodexJob job, string baseUrl, string apiKey, string imageField, CancellationToken ct)
     {
         if (!TryEndpoint(baseUrl, out var endpoint, out var endpointProblem))
             return new CodexResult(null, endpointProblem, "");
@@ -25,7 +31,7 @@ public sealed class ImageApiGen(HttpClient http)
             form.Add(new StringContent("1"), "n");
             var image = new ByteArrayContent(await File.ReadAllBytesAsync(job.ReferencePng, ct));
             image.Headers.ContentType = new MediaTypeHeaderValue("image/png");
-            form.Add(image, "image", "portrait.png");
+            form.Add(image, imageField, "portrait.png");
             using var request = new HttpRequestMessage(HttpMethod.Post, endpoint) { Content = form };
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
             using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);

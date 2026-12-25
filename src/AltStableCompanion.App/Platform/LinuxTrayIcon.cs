@@ -13,7 +13,9 @@ internal sealed class LinuxTrayIcon : ITrayIcon
     private string _tip;
     private bool _disposed;
 
-    public bool Present => !_disposed;
+    // Avalonia registers the icon with the desktop, but cannot tell whether a tray host
+    // actually displays it. Never claim that hiding the only window is safe on Linux.
+    public bool Present => false;
     public event Action? Activated;
     public event Action<bool>? PresenceChanged;
 
@@ -33,7 +35,6 @@ internal sealed class LinuxTrayIcon : ITrayIcon
         RebuildMenu();
         if (Application.Current is { } app)
             TrayIcon.GetIcons(app)?.Add(_icon);
-        PresenceChanged?.Invoke(true);
     }
 
     public void SetIcon(byte[] icon)

@@ -15,7 +15,7 @@ the cutouts the addon's Roster scene draws your characters with.
 | **AltStable** (the addon) | Tracks and compares your characters in the game | Yes. It is useful on its own |
 | **AltStable Companion** (this app) | Turns your `/alts portrait` captures into Roster portraits, and fetches raid rankings | Only for portraits in the Roster, or raid rankings |
 | **Portraits from the armory** (a setting in this app) | Takes each character's picture from Blizzard's armory website, with no capture | No: the app asks you once |
-| **Enhanced portraits** (a setting in this app) | Asks the Codex CLI or a configured OpenAI-compatible image API for a new picture | No: off by default; provider usage or fees may apply |
+| **Enhanced portraits** (a setting in this app) | Asks the Codex CLI, an OpenAI-compatible image API, or OpenCode Console for a new picture | No: off by default; provider usage or fees may apply |
 | **Google Sheet** (a setting in this app) | Writes your characters, their skills, reputations and gear into a spreadsheet in your Google Drive | No: off until you connect |
 | **Warcraft Logs** (a setting in this app) | Raid rankings for AltStable's Raids page, fetched with your own Warcraft Logs client into the generated `AltStableLogs` addon | No: nothing is sent until you save a client |
 
@@ -137,8 +137,8 @@ stays in its own file, so a capture is never lost to an armory picture.
 *Enhanced portraits in the Roster. The plain ones, above, are what every portrait looks like
 without this setting.*
 
-Off unless you turn it on, in Settings. Choose **Codex CLI** or **OpenAI-compatible image API**
-as the provider. The settings page explains what the selected provider receives.
+Off unless you turn it on, in Settings. Choose **Codex CLI**, **OpenAI-compatible image API**
+or **OpenCode Console** as the provider. The settings page explains what the selected provider receives.
 
 **Codex CLI.** Install the [Codex CLI](https://github.com/openai/codex) on this PC with
 `npm install -g @openai/codex`, then `codex login` with a ChatGPT account. The app runs that
@@ -152,6 +152,13 @@ Enter and save your own API key. The key is stored encrypted locally, is never l
 is sent only to the configured endpoint when you enable enhancement. The provider's pricing,
 limits, privacy terms and image-generation quality apply. Nothing contacts the API until
 you enable enhancement and confirm the number of images.
+
+**OpenCode Console.** Use the OpenCode Console image API, which sends image edits as multipart
+form data using the `image[]` file field. Its default base URL is
+`https://opencode.ai/inference/openai/v1`; choose a model listed in your OpenCode Console
+catalog. Enter your OpenCode API key. The key is stored encrypted locally and sent only to
+the configured endpoint when enhancement is enabled. OpenCode's pricing, limits and data
+policies apply.
 
 **Codex account.** The ChatGPT Free plan does not include image generation
 ([Codex pricing](https://learn.chatgpt.com/docs/pricing#how-does-image-generation-count-toward-usage-limits)).
@@ -392,8 +399,9 @@ captures and the copies kept for them. Their capture records in AltStable's save
 (the companion never writes it), and are not listed again. Settings can leave such
 characters out of the list without deleting anything.
 
-Closing the window leaves the app running in the tray; **Quit** is in the tray icon's
-menu.
+On Windows, closing the window leaves the app running in the tray; **Quit** is in the tray
+icon's menu. On Linux, closing the window quits the app because some desktop environments do
+not display tray icons. Where a tray icon is available, its menu also has **Quit**.
 
 ## Troubleshooting
 

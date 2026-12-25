@@ -209,6 +209,8 @@ public class EnhancedManifestTests
         Assert.Equal((10, "wow-like", "gpt-6-astra", "low", 360), (d.EnhanceMinLevel, d.EnhanceStyle, d.EnhanceModel, d.EnhanceEffort, d.EnhanceTimeoutSeconds));
         Assert.Equal((Settings.EnhanceProviderCodex, Settings.DefaultEnhanceApiBaseUrl, Settings.DefaultEnhanceApiModel),
             (d.EnhanceProvider, d.EnhanceApiBaseUrl, d.EnhanceApiModel));
+        Assert.Equal(Settings.EnhanceProviderOpenCode,
+            Settings.NormalizeEnhanceProvider(" OpenCode "));
         var s = new Settings { Enhance = true, EnhanceMinLevel = 0, EnhanceStyle = "REALISTIC", EnhanceModel = " ", EnhanceEffort = "Ultra", EnhanceTimeoutSeconds = 5 };
         Assert.Equal((1, "realistic", "gpt-6-astra", "low", 60), (s.EnhanceMinLevel, s.EnhanceStyle, s.EnhanceModel, s.EnhanceEffort, s.EnhanceTimeoutSeconds));
         // No ceiling on the level: the cap is the client's to know.
@@ -224,6 +226,7 @@ public class EnhancedManifestTests
         Assert.NotEqual(s, s with { EnhanceEffort = "medium" });
         Assert.NotEqual(s, s with { EnhanceTimeoutSeconds = 61 });
         Assert.NotEqual(s, s with { EnhanceProvider = Settings.EnhanceProviderApi });
+        Assert.NotEqual(s, s with { EnhanceProvider = Settings.EnhanceProviderOpenCode });
         Assert.NotEqual(s, s with { EnhanceApiModel = "another-image-model" });
         Assert.NotEqual(s, s with { EnhanceApiBaseUrl = "https://another.example/v1" });
         Assert.Equal(["low", "medium", "high"], EnhanceEfforts.All);

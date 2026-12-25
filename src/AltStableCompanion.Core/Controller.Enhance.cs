@@ -20,6 +20,8 @@ public sealed record EnhanceHooks(
     public static EnhanceHooks Real() => new(
         (job, dir, ct) => job.Provider == Settings.EnhanceProviderApi
             ? new ImageApiGen(ImageApiHttp).GenerateAsync(job, job.ApiBaseUrl ?? "", job.ApiKey ?? "", ct)
+            : job.Provider == Settings.EnhanceProviderOpenCode
+                ? new ImageApiGen(ImageApiHttp).GenerateOpenCodeAsync(job, job.ApiBaseUrl ?? "", job.ApiKey ?? "", ct)
             : CodexImageGen.Find() is { } exe
                 ? new CodexImageGen(exe, CodexImageGen.DefaultHome()).GenerateAsync(job, dir, ct)
                 : Task.FromResult(new CodexResult(null, "codex is not on PATH", "")),
@@ -209,7 +211,7 @@ public sealed partial class Controller
         Settings settings;
         lock (_gate) settings = _settings;
         string? status;
-        if (settings.EnhanceProvider == Settings.EnhanceProviderApi)
+        if (IsImageApiProvider(settings.EnhanceProvider))
         {
             status = EnhanceApiKeyStore.Load(_dataDir) is { Length: > 0 }
                 && ImageApiGen.TryEndpoint(settings.EnhanceApiBaseUrl, out _, out _)
@@ -241,12 +243,15 @@ public sealed partial class Controller
     private static bool SignedIn(string? status) => status is not null && status != CodexImageGen.InstalledNotSignedIn;
 
     private static string ActiveModel(Settings settings) =>
-        settings.EnhanceProvider == Settings.EnhanceProviderApi ? settings.EnhanceApiModel : settings.EnhanceModel;
+        IsImageApiProvider(settings.EnhanceProvider) ? settings.EnhanceApiModel : settings.EnhanceModel;
 
     private static string? ApiContext(Settings settings) =>
-        settings.EnhanceProvider == Settings.EnhanceProviderApi
+        IsImageApiProvider(settings.EnhanceProvider)
             ? settings.EnhanceApiBaseUrl.TrimEnd('/') + "|" + settings.EnhanceApiModel
             : null;
+
+    private static bool IsImageApiProvider(string provider) =>
+        provider is Settings.EnhanceProviderApi or Settings.EnhanceProviderOpenCode;
 
     /// <summary>
     /// The window opened the model list (#105): whether Codex is signed in is looked at again -
@@ -368,7 +373,7 @@ public sealed partial class Controller
             // whether enhancing is on or not. Not while paused: nothing is written then.
             if (!shell.FirstStart && !shell.Paused) RestoreFromOriginals(install, generation);
             if (!settings.Enhance || shell.FirstStart || shell.Paused) return Idle(null);
-            if (codex is null) return Idle(settings.EnhanceProvider == Settings.EnhanceProviderApi
+            if (codex is null) return Idle(IsImageApiProvider(settings.EnhanceProvider)
                 ? "the image API is not configured; check its URL, model and saved key"
                 : "the Codex CLI is not on this PC");
             if (!install.RosterDrawsEnhanced) return Idle("the installed AltStable Roster cannot draw enhanced pictures");
@@ -469,8 +474,8 @@ public sealed partial class Controller
                     _log?.Write($"enhance: the job folder could not be made: {ex.Message}");
                     return Idle("the job folder could not be made - see the log");
                 }
-                var apiKey = settings.EnhanceProvider == Settings.EnhanceProviderApi ? EnhanceApiKeyStore.Load(_dataDir) : null;
-                if (settings.EnhanceProvider == Settings.EnhanceProviderApi && apiKey is null)
+                var apiKey = IsImageApiProvider(settings.EnhanceProvider) ? EnhanceApiKeyStore.Load(_dataDir) : null;
+                if (IsImageApiProvider(settings.EnhanceProvider) && apiKey is null)
                 {
                     TryDeleteDir(dir);
                     return Idle("the image API key is missing or unreadable; save it again");
@@ -747,7 +752,7 @@ public sealed partial class Controller
         if (install is null) return new(0, 0, 0, "no WoW folder is chosen");
         // Not looked for is not "not there": the window asks again once it has been.
         if (!probed) return new(0, 0, 0, EnhancePlan.CodexNotLookedFor);
-        if (codex is null) return new(0, 0, 0, settings.EnhanceProvider == Settings.EnhanceProviderApi
+        if (codex is null) return new(0, 0, 0, IsImageApiProvider(settings.EnhanceProvider)
             ? "the image API is not configured; check its URL, model and saved key"
             : "the Codex CLI is not on this PC");
         if (!install.RosterDrawsEnhanced) return new(0, 0, 0, "the installed AltStable Roster cannot draw enhanced pictures");
@@ -1135,7 +1140,22 @@ public sealed partial class Controller
     public void SetEnhanceProvider(string provider)
     {
         var normalized = Settings.NormalizeEnhanceProvider(provider);
-        ChangeSettings(s => s with { EnhanceProvider = normalized });
+        ChangeSettings(s =>
+        {
+            var baseUrl = s.EnhanceApiBaseUrl;
+            var model = s.EnhanceApiModel;
+            if (normalized == Settings.EnhanceProviderOpenCode)
+            {
+                if (baseUrl == Settings.DefaultEnhanceApiBaseUrl) baseUrl = Settings.DefaultEnhanceOpenCodeBaseUrl;
+                if (model == Settings.DefaultEnhanceApiModel) model = Settings.DefaultEnhanceOpenCodeModel;
+            }
+            else if (normalized == Settings.EnhanceProviderApi)
+            {
+                if (baseUrl == Settings.DefaultEnhanceOpenCodeBaseUrl) baseUrl = Settings.DefaultEnhanceApiBaseUrl;
+                if (model == Settings.DefaultEnhanceOpenCodeModel) model = Settings.DefaultEnhanceApiModel;
+            }
+            return s with { EnhanceProvider = normalized, EnhanceApiBaseUrl = baseUrl, EnhanceApiModel = model };
+        });
     }
 
     public void SetEnhanceApiOptions(string baseUrl, string model)
@@ -1157,7 +1177,7 @@ public sealed partial class Controller
             _codexStatus = null;
             _codexProbed = false;
             _reprobeCodex = true;
-            if (_settings.EnhanceProvider == Settings.EnhanceProviderApi)
+            if (IsImageApiProvider(_settings.EnhanceProvider))
             {
                 cancel = _jobCts;
                 _jobCts = null;

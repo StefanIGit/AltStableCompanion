@@ -55,11 +55,14 @@ internal sealed partial class App : Application
                 ? new Win32TrayIcon(_icon, Tip(), Menu)
                 : new LinuxTrayIcon(_icon, Tip(), Menu);
             _tray.Activated += () => ShowWindow();
-            _controller.Note(_tray.Present ? "tray icon added" : "tray icon could not be added - trying again");
+            _controller.Note(_tray.Present ? "tray icon added"
+                : OperatingSystem.IsLinux() ? "tray icon registered; desktop visibility is not guaranteed"
+                : "tray icon could not be added - trying again");
             // No icon means no way in: a window that started hidden has to come out.
             _tray.PresenceChanged += present =>
             {
-                _controller.Note(present ? "tray icon added" : "tray icon lost - trying again");
+                _controller.Note(present ? "tray icon added"
+                    : OperatingSystem.IsLinux() ? "tray icon removed" : "tray icon lost - trying again");
                 if (!present) ShowWindow();
             };
             // The process ending by another road: take the icon out, touch nothing else.
@@ -151,6 +154,7 @@ internal sealed partial class App : Application
         if (_window is null)
         {
             _window = new MainWindow { DataContext = _viewModel };
+            _window.QuitRequested += Quit;
             _window.Closed += (_, _) => _window = null;
         }
         _viewModel.WantThumbnails = true;

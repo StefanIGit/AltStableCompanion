@@ -50,6 +50,27 @@ public class ImageApiGenTests
         Assert.Contains("filename=portrait.png", handler.RequestBody);
     }
 
+    [Fact]
+    public async Task Sends_OpenCode_edits_using_the_documented_image_array_multipart_field()
+    {
+        using var t = new TempInstall();
+        var reference = Path.Combine(t.Root, "reference.png");
+        PngCodec.Write(reference, TestData.Solid(3, 4, 10, 20, 30));
+        HttpRequestMessage? observed = null;
+        var handler = new Reply(HttpStatusCode.OK, """{"data":[{"b64_json":"AQID"}]}""",
+            request => observed = request);
+
+        var result = await new ImageApiGen(new HttpClient(handler)).GenerateOpenCodeAsync(
+            Job(reference), Settings.DefaultEnhanceOpenCodeBaseUrl, "opencode-key", CancellationToken.None);
+
+        Assert.True(result.Ok, result.Failure);
+        Assert.Equal(new byte[] { 1, 2, 3 }, result.Png);
+        Assert.Equal("https://opencode.ai/inference/openai/v1/images/edits", observed!.RequestUri!.ToString());
+        Assert.Contains("name=\"image[]\"", handler.RequestBody);
+        Assert.Contains("name=model", handler.RequestBody);
+        Assert.Contains("name=prompt", handler.RequestBody);
+    }
+
     [Theory]
     [InlineData("https://images.example/v1", "https://images.example/v1/images/edits")]
     [InlineData("https://images.example/v1/images/edits", "https://images.example/v1/images/edits")]
